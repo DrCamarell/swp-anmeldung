@@ -1,0 +1,486 @@
+<?php
+/* Registrations: post type swpa_reg. Validation, price calculation, storage and mails. */
+
+defined('ABSPATH') || exit;
+
+const SWPA_TYPES_EN = ['participant' => 'participant', 'instructor' => 'instructor', 'orga' => 'organiser', 'helper' => 'helper / judge'];
+
+/** Validate the participant input. Returns [data, errors]. */
+function swpa_reg_validate(array $cfg, array $in, string $lang): array {
+    $e = [];
+    $t = fn($de, $en) => swpa_t($lang, $de, $en);
+    $s = fn($k, $max = 120) => mb_substr(trim(sanitize_text_field((string) ($in[$k] ?? ''))), 0, $max);
+    $d = [
+        'first' => $s('first'), 'last' => $s('last'), 'email' => sanitize_email((string) ($in['email'] ?? '')),
+        'nationality' => $s('nationality', 60), 'club' => $s('club'), 'ddhf' => $s('ddhf', 16), 'hr_id' => $s('hr_id', 12),
+        'note' => mb_substr(trim(sanitize_textarea_field((string) ($in['note'] ?? ''))), 0, 1000),
+        'bill_name' => $s('bill_name'), 'bill_street' => $s('bill_street'), 'bill_zip' => $s('bill_zip', 12),
+        'bill_city' => $s('bill_city'), 'bill_country' => $s('bill_country', 60),
+        'payment' => $s('payment', 16), 'items' => [], 'answers' => [], 'consents' => [],
+    ];
+    foreach (['first' => ['Vorname', 'First name'], 'last' => ['Nachname', 'Last name'], 'nationality' => ['Nationalität', 'Nationality'],
+              'club' => ['Verein', 'Club'], 'bill_name' => ['Rechnungsname', 'Billing name'], 'bill_street' => ['Straße', 'Street'],
+              'bill_zip' => ['PLZ', 'Postcode'], 'bill_city' => ['Ort', 'City'], 'bill_country' => ['Land', 'Country']] as $k => $l) {
+        if ($d[$k] === '') {
+            $e[$k] = $t("$l[0] fehlt.", "$l[1] is missing.");
+        }
+    }
+    if (!is_email($d['email'])) {
+        $e['email'] = $t('Bitte eine gültige E-Mail-Adresse angeben.', 'Please enter a valid e-mail address.');
+    }
+    if ($cfg['ddhf'] && !in_array($d['ddhf'], array_column($cfg['ddhf'], 'key'), true)) {
+        $e['ddhf'] = $t('Bitte die DDHF-Ranglisten-Kategorie wählen.', 'Please choose your DDHF ranking category.');
+    }
+    if (!preg_match('/^\d{1,8}$/', $d['hr_id'])) {
+        $e['hr_id'] = $t('Bitte die HEMA-Ratings-ID angeben (nur Ziffern, 000 wenn du keine hast).',
+                         'Please enter your HEMA Ratings ID (digits only, 000 if you have none).');
+    }
+    if (!in_array($d['payment'], $cfg['payments'], true)) {
+        $e['payment'] = $t('Bitte die Zahlungsart wählen.', 'Please choose a payment method.');
+    }
+    $main = false;
+    $tourDays = [];
+    foreach (array_values(array_unique(array_map('strval', (array) ($in['items'] ?? [])))) as $k) {
+        $it = swpa_item($cfg, $k);
+        if (!$it) {
+            continue;
+        }
+        $d['items'][] = $k;
+        if (in_array($it['group'], ['tournament', 'workshop', 'other'], true)) {
+            $main = true;
+        }
+        if ($it['group'] === 'tournament') {
+            $tourDays[$it['day']] = true;
+        }
+    }
+    if (!$main) {
+        $e['items'] = $t('Bitte mindestens ein Turnier, einen Workshop oder ein Besucherticket wählen.',
+                         'Please choose at least one tournament, workshop or spectator ticket.');
+    }
+    foreach ($d['items'] as $k) {
+        $it = swpa_item($cfg, $k);
+        if ($it['group'] === 'rental' && $it['day'] !== '' && empty($tourDays[$it['day']])) {
+            $e['items'] = $t('Eine Leihwaffe gibt es nur zusammen mit einem Turnier am selben Tag.',
+                             'A loaner weapon is only available together with a tournament on the same day.');
+        }
+    }
+    $ans = (array) ($in['answers'] ?? []);
+    foreach ($cfg['questions'] ?? [] as $q) {
+        $v = (string) ($ans[$q['key']] ?? '');
+        if (in_array($v, array_column($q['options'], 'key'), true)) {
+            $d['answers'][$q['key']] = $v;
+        } elseif ($q['required']) {
+            $e['q_' . $q['key']] = $t('Bitte beantworten: ', 'Please answer: ') . swpa_t($lang, $q['de'], $q['en']);
+        }
+    }
+    $given = (array) ($in['consents'] ?? []);
+    foreach ($cfg['consents'] as $c) {
+        $v = (string) ($given[$c['key']] ?? '');
+        if (($c['type'] ?? 'check') === 'yesno') {
+            $d['consents'][$c['key']] = $v === 'yes' ? 'yes' : ($v === 'no' ? 'no' : '');
+            if ($c['required'] && $d['consents'][$c['key']] === '') {
+                $e['c_' . $c['key']] = $t('Bitte Ja oder Nein wählen: ', 'Please choose yes or no: ') . mb_strimwidth(swpa_t($lang, $c['de'], $c['en']), 0, 60, '…');
+            }
+        } else {
+            $d['consents'][$c['key']] = $v !== '' ? 'yes' : 'no';
+            if ($c['required'] && $v === '') {
+                $e['consents'] = $t('Bitte alle Pflicht-Zustimmungen bestätigen.', 'Please confirm all required consents.');
+            }
+        }
+    }
+    return [$d, $e];
+}
+
+/** Days with tournament or workshop participation (keys). */
+function swpa_reg_days(array $cfg, array $items): array {
+    $days = [];
+    foreach ($items as $k) {
+        $it = swpa_item($cfg, $k);
+        if ($it && in_array($it['group'], ['tournament', 'workshop'], true) && $it['day'] !== '') {
+            $days[$it['day']] = true;
+        }
+    }
+    return array_values(array_filter(array_column($cfg['days'], 'key'), fn($k) => isset($days[$k])));
+}
+
+/** Ticket price for n participation days ('day_prices' = [1 day, 2 days, ...]). */
+function swpa_ticket_price(array $cfg, int $n): float {
+    $p = $cfg['day_prices'] ?? [];
+    if ($n < 1 || !$p) {
+        return 0.0;
+    }
+    return (float) $p[min($n, count($p)) - 1];
+}
+
+function swpa_reg_total(array $cfg, array $items): float {
+    $sum = swpa_ticket_price($cfg, count(swpa_reg_days($cfg, $items)));
+    foreach ($items as $k) {
+        $it = swpa_item($cfg, $k);
+        $sum += $it ? (float) $it['price'] : 0;
+    }
+    return round($sum, 2);
+}
+
+/** Number of active registrations per item key for one event. */
+function swpa_item_counts(int $event_id): array {
+    $n = [];
+    foreach (swpa_reg_ids($event_id) as $id) {
+        if (get_post_meta($id, '_swpa_status', true) === 'cancelled') {
+            continue;
+        }
+        $data = get_post_meta($id, '_swpa_data', true);
+        foreach ((array) ($data['items'] ?? []) as $k) {
+            $n[$k] = ($n[$k] ?? 0) + 1;
+        }
+    }
+    return $n;
+}
+
+function swpa_reg_ids(int $event_id): array {
+    return array_map('intval', get_posts(['post_type' => 'swpa_reg', 'post_status' => 'any', 'numberposts' => -1,
+        'fields' => 'ids', 'meta_key' => '_swpa_event', 'meta_value' => $event_id, 'orderby' => 'ID', 'order' => 'ASC']));
+}
+
+function swpa_reg_get(int $id): ?array {
+    $p = get_post($id);
+    if (!$p || $p->post_type !== 'swpa_reg') {
+        return null;
+    }
+    $data = get_post_meta($id, '_swpa_data', true);
+    return [
+        'id' => $id, 'created' => $p->post_date, 'event' => (int) get_post_meta($id, '_swpa_event', true),
+        'data' => is_array($data) ? $data : [], 'lang' => get_post_meta($id, '_swpa_lang', true) ?: 'de',
+        'total' => (float) get_post_meta($id, '_swpa_total', true),
+        'status' => get_post_meta($id, '_swpa_status', true) ?: 'registered',
+        'paid' => (bool) get_post_meta($id, '_swpa_paid', true),
+        'checkin' => (bool) get_post_meta($id, '_swpa_checkin', true),
+        'invoice' => get_post_meta($id, '_swpa_invoice', true) ?: null,
+        'admin_note' => (string) get_post_meta($id, '_swpa_admin_note', true),
+        'type' => get_post_meta($id, '_swpa_type', true) ?: 'participant',
+        'override' => get_post_meta($id, '_swpa_override', true),
+        'mails' => get_post_meta($id, '_swpa_mails', true) ?: [],
+    ];
+}
+
+/** Simple lock via add_option (fails while it exists). */
+function swpa_lock(string $name): void {
+    for ($i = 0; $i < 50 && !add_option("swpa_lock_$name", (string) time(), '', false); $i++) {
+        if (time() - (int) get_option("swpa_lock_$name") > 30) {
+            delete_option("swpa_lock_$name");
+        }
+        usleep(100000);
+    }
+}
+
+function swpa_unlock(string $name): void {
+    delete_option("swpa_lock_$name");
+}
+
+/**
+ * Validate and store a registration. Returns ['ok' => true, 'id', 'total', 'invoice'] or ['ok' => false, 'errors'].
+ * Capacity is checked under a lock so two people cannot take the last place at the same time.
+ */
+function swpa_reg_create(array $cfg, array $in, string $lang): array {
+    [$d, $e] = swpa_reg_validate($cfg, $in, $lang);
+    if ($e) {
+        return ['ok' => false, 'errors' => $e];
+    }
+    swpa_lock('reg');
+    try {
+        $counts = swpa_item_counts($cfg['id']);
+        foreach ($d['items'] as $k) {
+            $it = swpa_item($cfg, $k);
+            if ($it['cap'] > 0 && ($counts[$k] ?? 0) >= $it['cap']) {
+                return ['ok' => false, 'errors' => ['items' => swpa_t($lang,
+                    "„{$it['de']}“ ist leider ausgebucht.", '"' . swpa_t('en', $it['de'], $it['en']) . '" is fully booked.')]];
+            }
+        }
+        $id = wp_insert_post(['post_type' => 'swpa_reg', 'post_status' => 'publish',
+                              'post_title' => "{$d['last']}, {$d['first']}"], true);
+        if (is_wp_error($id)) {
+            return ['ok' => false, 'errors' => ['form' => 'Speichern fehlgeschlagen / saving failed']];
+        }
+        $total = swpa_reg_total($cfg, $d['items']);
+        update_post_meta($id, '_swpa_event', $cfg['id']);
+        update_post_meta($id, '_swpa_data', $d);
+        update_post_meta($id, '_swpa_lang', $lang);
+        update_post_meta($id, '_swpa_total', $total);
+        update_post_meta($id, '_swpa_status', 'registered');
+    } finally {
+        swpa_unlock('reg');
+    }
+    $inv = swpa_invoice_create($id);
+    swpa_mail_confirmation($id);
+    swpa_mail_admin($id);
+    return ['ok' => true, 'id' => $id, 'total' => $total, 'invoice' => $inv['number'] ?? ''];
+}
+
+/** Invoice/summary lines [label, price|null (= included)] in the registration's language. */
+function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
+    $lang = $lang ?? $reg['lang'];
+    $items = $reg['data']['items'] ?? [];
+    $out = [];
+    $days = swpa_reg_days($cfg, $items);
+    if ($days && !empty($cfg['day_prices'])) {
+        $names = implode(', ', array_map(fn($k) => swpa_t($lang, swpa_day($cfg, $k)['de'], swpa_day($cfg, $k)['en']), $days));
+        $out[] = ['label' => count($days) === 1 ? swpa_t($lang, "Tagesticket $names (Turnier und/oder Workshop)", "Day ticket $names (tournament and/or workshop)")
+                                                : swpa_t($lang, count($days) . " Tage: $names (Turnier und/oder Workshop)", count($days) . " days: $names (tournament and/or workshop)"),
+                  'price' => swpa_ticket_price($cfg, count($days))];
+    }
+    foreach ($items as $k) {
+        $it = swpa_item($cfg, $k);
+        if (!$it) {
+            continue;
+        }
+        $day = swpa_day($cfg, $it['day']);
+        $label = swpa_t($lang, $it['de'], $it['en']);
+        if ($day && !str_contains(mb_strtolower($label), mb_strtolower(swpa_t($lang, $day['de'], $day['en'])))) {
+            $label .= ' (' . swpa_t($lang, $day['de'], $day['en']) . ')';
+        }
+        // tournaments/workshops covered by the day ticket show "inklusive", everything else its price (also 0,00 €)
+        $inTicket = $it['price'] <= 0 && in_array($it['group'], ['tournament', 'workshop'], true) && !empty($cfg['day_prices']);
+        $out[] = ['label' => $label, 'price' => $inTicket ? null : (float) $it['price']];
+    }
+    // free ticket types / manual price: one line that brings the lines to the stored total
+    $sum = array_sum(array_map(fn($l) => (float) $l['price'], $out));
+    $diff = round((float) $reg['total'] - $sum, 2);
+    if (abs($diff) >= 0.01) {
+        $type = $reg['type'] ?? 'participant';
+        $out[] = ['label' => $type !== 'participant' && ($reg['override'] ?? '') === ''
+                      ? swpa_t($lang, 'Freiticket (' . (SWPA_TYPES[$type] ?? $type) . ')', 'Free ticket (' . (SWPA_TYPES_EN[$type] ?? $type) . ')')
+                      : swpa_t($lang, 'Preisanpassung', 'Price adjustment'),
+                  'price' => $diff];
+    }
+    return $out;
+}
+
+/** Total for a registration: participants pay the calculated price, other ticket types are free; a manual price (override) wins. */
+function swpa_reg_compute_total(array $cfg, array $items, string $type, $override): float {
+    if ($override !== '' && $override !== null) {
+        return round(max(0, (float) $override), 2);
+    }
+    return $type === 'participant' ? swpa_reg_total($cfg, $items) : 0.0;
+}
+
+/** Re-calculate and store the total from the stored data. Returns the new total. */
+function swpa_reg_recalc(int $id): float {
+    $reg = swpa_reg_get($id);
+    $cfg = $reg ? swpa_event_cfg($reg['event']) : null;
+    if (!$reg || !$cfg) {
+        return 0.0;
+    }
+    $total = swpa_reg_compute_total($cfg, $reg['data']['items'] ?? [], $reg['type'], $reg['override']);
+    update_post_meta($id, '_swpa_total', $total);
+    return $total;
+}
+
+/**
+ * Create (id 0) or update a registration from the backend form ($in already unslashed). Only name, e-mail and the formats are enforced;
+ * public rules (required consents, at least one item, rental only with tournament) are not.
+ * Returns ['ok' => bool, 'id' => int, 'errors' => [], 'changed_total' => bool].
+ */
+function swpa_reg_save_admin(array $cfg, int $id, array $in): array {
+    $lang = swpa_lang($in['lang'] ?? 'de');
+    [$d, $e] = swpa_reg_validate($cfg, $in, 'de');
+    $e = array_intersect_key($e, array_flip(['first', 'last', 'email']));
+    if ($d['hr_id'] !== '' && !preg_match('/^\d{1,8}$/', $d['hr_id'])) {
+        $e['hr_id'] = 'Die HEMA-Ratings-ID besteht nur aus Ziffern.';
+    }
+    if (!in_array($d['payment'], array_keys(SWPA_PAYMENTS), true)) {
+        $d['payment'] = $cfg['payments'][0] ?? 'transfer';
+    }
+    if ($e) {
+        return ['ok' => false, 'id' => $id, 'errors' => $e, 'changed_total' => false];
+    }
+    $type = isset(SWPA_TYPES[$in['type'] ?? '']) ? $in['type'] : 'participant';
+    $ov = trim(str_replace(',', '.', (string) ($in['override'] ?? '')));
+    $ov = $ov === '' || !is_numeric($ov) ? '' : (string) round(max(0, (float) $ov), 2);
+    $old = $id ? swpa_reg_get($id) : null;
+    if ($id && (!$old || $old['event'] !== $cfg['id'])) {
+        return ['ok' => false, 'id' => $id, 'errors' => ['form' => 'Anmeldung nicht gefunden.'], 'changed_total' => false];
+    }
+    if (!$id) {
+        $id = wp_insert_post(['post_type' => 'swpa_reg', 'post_status' => 'publish', 'post_title' => "{$d['last']}, {$d['first']}"], true);
+        if (is_wp_error($id)) {
+            return ['ok' => false, 'id' => 0, 'errors' => ['form' => 'Speichern fehlgeschlagen.'], 'changed_total' => false];
+        }
+        update_post_meta($id, '_swpa_event', $cfg['id']);
+    } else {
+        wp_update_post(['ID' => $id, 'post_title' => "{$d['last']}, {$d['first']}"]);
+    }
+    $total = swpa_reg_compute_total($cfg, $d['items'], $type, $ov);
+    update_post_meta($id, '_swpa_data', $d);
+    update_post_meta($id, '_swpa_lang', $lang);
+    update_post_meta($id, '_swpa_type', $type);
+    update_post_meta($id, '_swpa_override', $ov);
+    update_post_meta($id, '_swpa_total', $total);
+    update_post_meta($id, '_swpa_status', isset(SWPA_STATUS[$in['status'] ?? '']) ? $in['status'] : 'registered');
+    update_post_meta($id, '_swpa_paid', !empty($in['paid']) ? 1 : 0);
+    update_post_meta($id, '_swpa_checkin', !empty($in['checkin']) ? 1 : 0);
+    update_post_meta($id, '_swpa_admin_note', mb_substr(sanitize_textarea_field((string) ($in['admin_note'] ?? '')), 0, 2000));
+    $changed = $old && $old['invoice'] && abs($old['total'] - $total) >= 0.01;
+    return ['ok' => true, 'id' => $id, 'errors' => [], 'changed_total' => (bool) $changed, 'old_total' => $old ? $old['total'] : null];
+}
+
+function swpa_reg_set_flag(int $id, string $flag, bool $on): bool {
+    if (!in_array($flag, ['paid', 'checkin'], true) || !swpa_reg_get($id)) {
+        return false;
+    }
+    update_post_meta($id, "_swpa_$flag", $on ? 1 : 0);
+    return true;
+}
+
+function swpa_reg_log_mail(int $id, string $subject): void {
+    $log = get_post_meta($id, '_swpa_mails', true);
+    $log = is_array($log) ? $log : [];
+    $log[] = ['date' => current_time('mysql'), 'subject' => $subject, 'user' => get_current_user_id()];
+    update_post_meta($id, '_swpa_mails', array_slice($log, -50));
+}
+
+/** Statistics over the active (not cancelled) registrations of an event. */
+function swpa_event_stats(array $cfg): array {
+    $st = ['regs' => 0, 'cancelled' => 0, 'items' => [], 'days' => [], 'types' => [], 'sum' => 0.0, 'paid' => 0.0, 'open' => 0.0,
+           'n_paid' => 0, 'n_open' => 0, 'payments' => [], 'answers' => [], 'consents' => []];
+    foreach (swpa_reg_ids($cfg['id']) as $id) {
+        $r = swpa_reg_get($id);
+        if ($r['status'] === 'cancelled') {
+            $st['cancelled']++;
+            continue;
+        }
+        $st['regs']++;
+        $st['types'][$r['type']] = ($st['types'][$r['type']] ?? 0) + 1;
+        $items = $r['data']['items'] ?? [];
+        foreach ($items as $k) {
+            $st['items'][$k] = ($st['items'][$k] ?? 0) + 1;
+        }
+        foreach (swpa_reg_days($cfg, $items) as $dk) {
+            $st['days'][$dk] = ($st['days'][$dk] ?? 0) + 1;
+        }
+        $st['sum'] += $r['total'];
+        if ($r['total'] > 0) {
+            $p = $r['data']['payment'] ?? '';
+            $st['payments'][$p] = ($st['payments'][$p] ?? 0) + 1;
+            if ($r['paid']) {
+                $st['paid'] += $r['total'];
+                $st['n_paid']++;
+            } else {
+                $st['open'] += $r['total'];
+                $st['n_open']++;
+            }
+        }
+        foreach ((array) ($r['data']['answers'] ?? []) as $q => $o) {
+            $st['answers'][$q][$o] = ($st['answers'][$q][$o] ?? 0) + 1;
+        }
+        foreach ((array) ($r['data']['consents'] ?? []) as $c => $v) {
+            $st['consents'][$c][$v === 'yes' ? 'yes' : ($v === 'no' ? 'no' : 'none')] = ($st['consents'][$c][$v === 'yes' ? 'yes' : ($v === 'no' ? 'no' : 'none')] ?? 0) + 1;
+        }
+    }
+    return $st;
+}
+
+/** Replace {vorname} {nachname} {betrag} {rechnung} {event} in a mail text. */
+function swpa_mail_placeholders(string $text, array $cfg, array $reg): string {
+    $l = $reg['lang'];
+    return strtr($text, [
+        '{vorname}' => $reg['data']['first'] ?? '', '{nachname}' => $reg['data']['last'] ?? '',
+        '{betrag}' => swpa_money($reg['total'], $l), '{rechnung}' => $reg['invoice']['number'] ?? '',
+        '{event}' => swpa_t($l, $cfg['title_de'], $cfg['title_en']),
+    ]);
+}
+
+function swpa_option_label(array $opts, string $key, string $lang): string {
+    foreach ($opts as $o) {
+        if ($o['key'] === $key) {
+            return swpa_t($lang, $o['de'], $o['en']);
+        }
+    }
+    return '';
+}
+
+function swpa_reg_summary_text(array $cfg, array $reg): string {
+    $l = $reg['lang'];
+    $d = $reg['data'];
+    $t = fn($de, $en) => swpa_t($l, $de, $en);
+    $ddhf = swpa_option_label($cfg['ddhf'], (string) ($d['ddhf'] ?? ''), $l);
+    $s = $t('Name', 'Name') . ": {$d['first']} {$d['last']}\n"
+        . $t('Nationalität', 'Nationality') . ': ' . ($d['nationality'] ?? '') . "\n"
+        . $t('Verein', 'Club') . ": {$d['club']}\n"
+        . ($ddhf ? swpa_t($l, $cfg['ddhf_label_de'] ?? 'DDHF', $cfg['ddhf_label_en'] ?? 'DDHF') . ": $ddhf\n" : '')
+        . "HEMA Ratings ID: {$d['hr_id']}\n";
+    foreach ($cfg['questions'] ?? [] as $q) {
+        if (isset($d['answers'][$q['key']])) {
+            $s .= swpa_t($l, $q['de'], $q['en']) . ': ' . swpa_option_label($q['options'], $d['answers'][$q['key']], $l) . "\n";
+        }
+    }
+    $s .= "\n";
+    foreach (swpa_reg_lines($cfg, $reg) as $ln) {
+        $s .= '- ' . $ln['label'] . ': ' . ($ln['price'] === null ? $t('inklusive', 'included') : swpa_money($ln['price'], $l)) . "\n";
+    }
+    $s .= $t('Summe', 'Total') . ': ' . swpa_money($reg['total'], $l) . "\n"
+        . $t('Zahlungsart', 'Payment') . ': ' . swpa_t($l, ...SWPA_PAYMENTS[$d['payment']]) . "\n\n"
+        . $t('Rechnungsadresse', 'Billing address') . ":\n{$d['bill_name']}\n{$d['bill_street']}\n{$d['bill_zip']} {$d['bill_city']}\n{$d['bill_country']}\n\n"
+        . $t('Zustimmungen', 'Consents') . ":\n";
+    foreach ($cfg['consents'] as $c) {
+        $yes = ($d['consents'][$c['key']] ?? 'no') === 'yes';
+        $s .= ($yes ? '[x] ' : '[ ] ') . mb_strimwidth(swpa_t($l, $c['de'], $c['en']), 0, 90, '…') . "\n";
+    }
+    if ($d['note'] !== '') {
+        $s .= "\n" . $t('Anmerkung', 'Note') . ": {$d['note']}\n";
+    }
+    return $s;
+}
+
+function swpa_mail_confirmation(int $id): void {
+    $reg = swpa_reg_get($id);
+    $cfg = $reg ? swpa_event_cfg($reg['event']) : null;
+    if (!$reg || !$cfg) {
+        return;
+    }
+    $l = $reg['lang'];
+    $t = fn($de, $en) => swpa_t($l, $de, $en);
+    $set = swpa_settings();
+    $title = swpa_t($l, $cfg['title_de'], $cfg['title_en']);
+    $inv = $reg['invoice'];
+    $body = $t("Hallo {$reg['data']['first']},\n\nvielen Dank für deine Anmeldung zu $title! Hier deine Angaben:\n\n",
+               "Hi {$reg['data']['first']},\n\nthank you for registering for $title! Your details:\n\n")
+        . swpa_reg_summary_text($cfg, $reg) . "\n";
+    if ($reg['data']['payment'] === 'transfer' && $inv) {
+        $body .= $t("Bitte überweise den Betrag innerhalb von {$cfg['pay_days']} Tagen auf folgendes Konto (die Rechnung hängt an):\n",
+                    "Please transfer the amount within {$cfg['pay_days']} days to the following account (invoice attached):\n")
+            . $t('Kontoinhaber', 'Account holder') . ": {$set['holder']}\nIBAN: {$set['iban']}\nBIC: {$set['bic']}\n"
+            . $t('Verwendungszweck', 'Reference') . ": {$inv['number']} {$reg['data']['last']}\n"
+            . $t('Betrag', 'Amount') . ': ' . swpa_money($reg['total'], $l) . "\n\n";
+    } elseif ($reg['data']['payment'] === 'cash') {
+        $body .= $t("Du bezahlst bar vor Ort beim Check-in.\n\n", "You pay in cash on site at check-in.\n\n");
+    }
+    $body .= $t("Wenn sich etwas ändert oder du absagen musst, antworte einfach auf diese E-Mail.\n\nViele Grüße\n",
+                "If anything changes or you need to cancel, just reply to this e-mail.\n\nBest regards\n")
+        . $set['name'] . "\n";
+    $files = [];
+    if ($reg['data']['payment'] === 'transfer' && $inv) {
+        $files[] = swpa_invoice_pdf_file($id);
+    }
+    $headers = ['Content-Type: text/plain; charset=UTF-8'];
+    if (is_email($set['reply_to'])) {
+        $headers[] = 'Reply-To: ' . $set['reply_to'];
+    }
+    wp_mail($reg['data']['email'], $t("Anmeldung $title", "Registration $title") . ($inv ? " ({$inv['number']})" : ''), $body, $headers, array_filter($files));
+    foreach (array_filter($files) as $f) {
+        @unlink($f);
+        @rmdir(dirname($f));
+    }
+}
+
+function swpa_mail_admin(int $id): void {
+    $reg = swpa_reg_get($id);
+    $cfg = $reg ? swpa_event_cfg($reg['event']) : null;
+    $to = swpa_settings()['notify'];
+    if (!$reg || !$cfg || !is_email($to)) {
+        return;
+    }
+    $reg['lang'] = 'de';
+    $body = "Neue Anmeldung zu {$cfg['title_de']}:\n\n" . swpa_reg_summary_text($cfg, $reg)
+        . "\nE-Mail: {$reg['data']['email']}\n\nBackend: " . admin_url('admin.php?page=swpa&event=' . $cfg['id']) . "\n";
+    wp_mail($to, "Neue Anmeldung {$cfg['title_de']}: {$reg['data']['first']} {$reg['data']['last']}", $body,
+            ['Content-Type: text/plain; charset=UTF-8', 'Reply-To: ' . $reg['data']['email']]);
+}

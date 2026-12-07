@@ -1,0 +1,135 @@
+/* SWP Anmeldung – public form. Theme-neutral, accent like the site (dark blue) and schedule tables (grey). */
+.swpa-form, .swpa-done, .swpa-state, .swpa-preview {
+  --swpa-accent: #1f3d78;
+  --swpa-grey: #abb8c3;
+  --swpa-light: #f2f4f6;
+  --swpa-err: #b3261e;
+  max-width: 900px;
+  margin: 0 auto 2em;
+  box-sizing: border-box;
+}
+.swpa-form *, .swpa-form *::before, .swpa-form *::after { box-sizing: border-box; }
+.swpa-form fieldset {
+  border: 2px solid var(--swpa-grey);
+  border-radius: 8px;
+  padding: 1em 1.2em 1.2em;
+  margin: 0 0 1.4em;
+  min-width: 0;
+}
+.swpa-form legend {
+  font-weight: 700;
+  padding: 0 .5em;
+  color: var(--swpa-accent);
+  font-size: 1.1em;
+}
+.swpa-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9em 1.2em; }
+.swpa-field { display: flex; flex-direction: column; gap: .3em; margin: 0; }
+.swpa-field > span { font-weight: 600; font-size: .95em; }
+.swpa-wide { grid-column: 1 / -1; }
+fieldset > .swpa-field.swpa-wide { margin-top: 1em; }
+.swpa-form input[type=text], .swpa-form input[type=email], .swpa-form select, .swpa-form textarea {
+  width: 100%;
+  padding: .55em .7em;
+  border: 1px solid #8a96a3;
+  border-radius: 5px;
+  font: inherit;
+  background: #fff;
+  color: #222;
+}
+.swpa-form input:focus, .swpa-form select:focus, .swpa-form textarea:focus {
+  outline: 2px solid var(--swpa-accent);
+  outline-offset: 1px;
+}
+.swpa-form small { color: #5a6570; font-size: .85em; line-height: 1.35; }
+.swpa-hint { color: #5a6570; font-size: .9em; margin: .4em 0 .8em; }
+.swpa-info { margin-bottom: 1.2em; }
+
+/* days and items */
+.swpa-day {
+  background: var(--swpa-light);
+  border-radius: 8px;
+  padding: .8em 1em;
+  margin: 0 0 1em;
+}
+.swpa-day h4 { margin: 0 0 .5em; color: var(--swpa-accent); font-size: 1.05em; }
+.swpa-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: .3em .7em;
+  padding: .55em .7em;
+  margin: .3em 0;
+  background: #fff;
+  border: 1px solid #d5dbe1;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.swpa-item.swpa-on { border-color: var(--swpa-accent); box-shadow: inset 3px 0 0 var(--swpa-accent); }
+.swpa-item input { width: 1.15em; height: 1.15em; margin: 0; accent-color: var(--swpa-accent); }
+.swpa-price { font-weight: 600; white-space: nowrap; color: var(--swpa-accent); }
+.swpa-note { grid-column: 2 / -1; font-size: .85em; color: var(--swpa-err); }
+.swpa-full, .swpa-off { opacity: .55; cursor: not-allowed; }
+
+/* radios, checkboxes, questions */
+.swpa-question { margin: 0 0 1em; display: flex; flex-direction: column; gap: .25em; }
+.swpa-question > span { font-weight: 600; }
+.swpa-radio { display: flex; align-items: center; gap: .5em; margin: .2em 0; cursor: pointer; }
+.swpa-radio input, .swpa-check input { accent-color: var(--swpa-accent); width: 1.1em; height: 1.1em; flex: none; }
+.swpa-check { display: flex; align-items: flex-start; gap: .6em; margin: 0 0 .8em; cursor: pointer; line-height: 1.4; }
+.swpa-check input { margin-top: .2em; }
+.swpa-invalid > span, .swpa-invalid.swpa-question > span { color: var(--swpa-err); }
+.swpa-invalid input, .swpa-invalid select { border-color: var(--swpa-err) !important; }
+
+/* total, errors, submit */
+.swpa-total {
+  font-size: 1.25em;
+  text-align: right;
+  padding: .7em 1em;
+  background: var(--swpa-light);
+  border: 2px solid var(--swpa-grey);
+  border-radius: 8px;
+  margin: 0 0 1em;
+}
+.swpa-errors ul {
+  color: var(--swpa-err);
+  border: 1px solid var(--swpa-err);
+  background: #fdf1f0;
+  border-radius: 6px;
+  padding: .7em 1em .7em 2em;
+  margin: 0 0 1em;
+}
+.swpa-submit {
+  display: block;
+  width: 100%;
+  padding: .9em 1em;
+  font: inherit;
+  font-size: 1.1em;
+  font-weight: 700;
+  color: #fff;
+  background: var(--swpa-accent);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.swpa-submit:hover { filter: brightness(1.15); }
+.swpa-submit:disabled { opacity: .6; cursor: wait; }
+.swpa-done {
+  padding: 1.2em 1.4em;
+  border: 2px solid var(--swpa-accent);
+  border-radius: 8px;
+  background: var(--swpa-light);
+  font-size: 1.1em;
+}
+.swpa-state { font-weight: 600; }
+.swpa-preview { background: #fff4d6; border: 1px solid #e0b84f; padding: .5em .8em; border-radius: 6px; }
+
+/* honeypot: off-screen, not display:none (some bots skip hidden fields) */
+.swpa-hp { position: absolute !important; left: -9999px !important; width: 1px; height: 1px; overflow: hidden; }
+
+@media (max-width: 640px) {
+  .swpa-grid { grid-template-columns: 1fr; }
+  .swpa-form fieldset { padding: .8em .8em 1em; }
+  .swpa-day { padding: .6em .6em; }
+  .swpa-item { grid-template-columns: auto 1fr; }
+  .swpa-price { grid-column: 2; }
+}

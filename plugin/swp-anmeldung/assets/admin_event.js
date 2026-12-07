@@ -1,0 +1,54 @@
+/* SWP Anmeldung – event editor: repeatable rows (add, remove, reorder), copy fields. */
+(function () {
+  'use strict';
+  var counter = 1000;
+
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (t.classList.contains('swpa-copy')) {
+      t.select();
+      return;
+    }
+    if (t.classList.contains('swpa-add')) {
+      var id = t.getAttribute('data-rep');
+      var tpl = document.getElementById('swpa-tpl-' + id);
+      var body = document.querySelector('#swpa-rep-' + id + ' tbody');
+      if (!tpl || !body) return;
+      var html = tpl.innerHTML.replace(/__i__/g, 'n' + (counter++));
+      body.insertAdjacentHTML('beforeend', html);
+      var first = body.lastElementChild.querySelector('input[type=text], textarea');
+      if (first) first.focus();
+      return;
+    }
+    var row = t.closest && t.closest('.swpa-rep tbody tr');
+    if (!row) return;
+    if (t.classList.contains('swpa-del')) {
+      var n = parseInt(row.getAttribute('data-count') || '0', 10);
+      if (n > 0 && !window.confirm('Diese Zeile wurde schon ' + n + '× gebucht bzw. gewählt. Wirklich entfernen? '
+          + 'Die Anmeldungen bleiben erhalten, die Position fehlt dann aber in Auswertung, Rechnung und Formular.')) return;
+      row.parentNode.removeChild(row);
+    } else if (t.classList.contains('swpa-up') && row.previousElementSibling) {
+      row.parentNode.insertBefore(row, row.previousElementSibling);
+    } else if (t.classList.contains('swpa-down') && row.nextElementSibling) {
+      row.parentNode.insertBefore(row.nextElementSibling, row);
+    }
+  });
+
+  // warn when answer lines of an already used question are removed
+  document.addEventListener('focusin', function (ev) {
+    if (ev.target.classList && ev.target.classList.contains('swpa-opts') && !ev.target.dataset.orig) {
+      ev.target.dataset.orig = ev.target.value;
+    }
+  });
+  document.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (!t.classList || !t.classList.contains('swpa-opts')) return;
+    var row = t.closest('tr');
+    var used = parseInt((row && row.getAttribute('data-count')) || '0', 10);
+    var lines = function (s) { return s.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; }).length; };
+    if (used > 0 && t.dataset.orig && lines(t.value) < lines(t.dataset.orig)) {
+      window.alert('Achtung: Für diese Frage gibt es schon Antworten. Eine gelöschte Antwortzeile fällt aus der Auswertung. '
+        + 'Texte ändern oder umsortieren ist dagegen unproblematisch.');
+    }
+  });
+})();

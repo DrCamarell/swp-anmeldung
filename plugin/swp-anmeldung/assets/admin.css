@@ -1,0 +1,28 @@
+/* SWP Anmeldung – backend */
+.swpa-admin .swpa-eventsel { margin: 10px 0; }
+.swpa-admin .swpa-stats { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0 20px; }
+.swpa-admin .swpa-card { background: #fff; border: 1px solid #dcdcde; border-radius: 6px; padding: 8px 12px 12px; flex: 1 1 320px; }
+.swpa-admin .swpa-card h3 { margin: 6px 0 8px; }
+.swpa-admin .swpa-card table th { font-weight: normal; }
+.swpa-admin .swpa-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.swpa-admin .swpa-count { color: #646970; margin-left: 8px; }
+.swpa-admin .swpa-bulk { margin: 6px 0; }
+.swpa-admin .swpa-table .num { text-align: right; white-space: nowrap; }
+.swpa-admin .swpa-table .swpa-pos { max-width: 320px; font-size: 12px; }
+.swpa-admin .swpa-cancelled td, .swpa-admin .swpa-cancelled th { opacity: .55; text-decoration: line-through; }
+.swpa-admin .swpa-toggle { text-decoration: none; padding: 2px 8px; border-radius: 10px; background: #f0f0f1; color: #b32d2e; white-space: nowrap; }
+.swpa-admin .swpa-toggle.is-on { background: #e7f5ea; color: #1a7f37; }
+.swpa-admin .swpa-muted { color: #a7aaad; }
+.swpa-admin .swpa-meta { color: #50575e; }
+.swpa-admin .swpa-cols { display: flex; flex-wrap: wrap; gap: 16px; }
+.swpa-admin .swpa-cols > * { flex: 1 1 300px; }
+.swpa-admin fieldset { background: #fff; border: 1px solid #dcdcde; border-radius: 6px; padding: 8px 14px 14px; margin: 0 0 16px; }
+.swpa-admin legend { font-weight: 600; padding: 0 4px; }
+.swpa-admin .swpa-edit label, .swpa-admin .swpa-mail label { display: block; margin: 8px 0; }
+.swpa-admin .swpa-edit label > span, .swpa-admin .swpa-mail label > span { display: block; font-weight: 600; margin-bottom: 2px; }
+.swpa-admin .swpa-edit input[type=text], .swpa-admin .swpa-edit input[type=email], .swpa-admin .swpa-edit select,
+.swpa-admin .swpa-edit textarea, .swpa-admin .swpa-mail input[type=text], .swpa-admin .swpa-mail select, .swpa-admin .swpa-mail textarea { width: 100%; max-width: 640px; }
+.swpa-admin label.swpa-inline { display: block; margin: 4px 0; font-weight: normal; }
+.swpa-admin .swpa-items h4 { margin: 4px 0; }
+.swpa-admin .swpa-preview { background: #fff; border: 1px solid #dcdcde; padding: 12px; white-space: pre-wrap; max-width: 760px; }
+.swpa-admin .swpa-rcpt { columns: 2; max-width: 900px; }

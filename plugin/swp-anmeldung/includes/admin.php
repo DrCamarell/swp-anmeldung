@@ -1,0 +1,769 @@
+<?php
+/* Backend: menu "Anmeldungen" – statistics, ticket list, edit/new ticket, e-mails, invoice PDF, CSV export, settings. */
+
+defined('ABSPATH') || exit;
+
+add_action('admin_menu', function () {
+    add_menu_page('Anmeldungen', 'Anmeldungen', SWPA_CAP, 'swpa', 'swpa_admin_list_page', 'dashicons-tickets-alt', 26);
+    add_submenu_page('swpa', 'Anmeldungen', 'Übersicht', SWPA_CAP, 'swpa', 'swpa_admin_list_page');
+    add_submenu_page('swpa', 'Ticket', 'Neues Ticket', SWPA_CAP, 'swpa-edit', 'swpa_admin_edit_page');
+    add_submenu_page('swpa', 'E-Mails', 'E-Mails', SWPA_CAP, 'swpa-mail', 'swpa_admin_mail_page');
+    add_submenu_page('swpa', 'Events', 'Events', SWPA_CAP, 'swpa-events', function () {
+        if (function_exists('swpa_admin_events_page')) {
+            swpa_admin_events_page();
+        } else {
+            echo '<div class="wrap"><h1>Events</h1><p>Event-Verwaltung fehlt (admin_event.php).</p></div>';
+        }
+    });
+    add_submenu_page('swpa', 'Einstellungen', 'Einstellungen', SWPA_CAP, 'swpa-settings', 'swpa_admin_settings_page');
+});
+
+add_action('admin_enqueue_scripts', function ($hook) {
+    if (!str_contains((string) $hook, 'swpa')) {
+        return;
+    }
+    wp_enqueue_style('swpa-admin', SWPA_URL . 'assets/admin.css', [], SWPA_VERSION);
+    wp_enqueue_script('swpa-admin', SWPA_URL . 'assets/admin.js', [], SWPA_VERSION, true);
+    wp_localize_script('swpa-admin', 'SWPA', ['ajax' => admin_url('admin-ajax.php')]);
+});
+
+/* ---------- helpers ---------- */
+
+function swpa_admin_check(): void {
+    if (!current_user_can(SWPA_CAP)) {
+        wp_die('Keine Berechtigung.', 403);
+    }
+}
+
+/** Event from ?event= (or the newest one). */
+function swpa_admin_event(): ?array {
+    $id = (int) ($_REQUEST['event'] ?? 0);
+    if ($id) {
+        return swpa_event_cfg($id);
+    }
+    $list = swpa_event_list();
+    return $list[0] ?? null;
+}
+
+function swpa_admin_url(string $page, array $args = []): string {
+    return add_query_arg($args, admin_url('admin.php?page=' . $page));
+}
+
+function swpa_admin_notice(): void {
+    $m = sanitize_text_field(wp_unslash((string) ($_GET['swpa_msg'] ?? '')));
+    if ($m !== '') {
+        echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($m) . '</p></div>';
+    }
+    $e = sanitize_text_field(wp_unslash((string) ($_GET['swpa_err'] ?? '')));
+    if ($e !== '') {
+        echo '<div class="notice notice-error"><p>' . esc_html($e) . '</p></div>';
+    }
+}
+
+function swpa_admin_event_select(?array $cfg, string $page): void {
+    $list = swpa_event_list();
+    echo '<form method="get" class="swpa-eventsel"><input type="hidden" name="page" value="' . esc_attr($page) . '">'
+        . '<label>Event: <select name="event" onchange="this.form.submit()">';
+    foreach ($list as $ev) {
+        echo '<option value="' . (int) $ev['id'] . '"' . selected($cfg['id'] ?? 0, $ev['id'], false) . '>' . esc_html($ev['title_de']) . '</option>';
+    }
+    echo '</select></label></form>';
+}
+
+/** Short label of an item, with the day if it does not already contain it. */
+function swpa_admin_item_label(array $cfg, array $it): string {
+    $day = swpa_day($cfg, $it['day']);
+    $l = $it['de'];
+    if ($day && !str_contains(mb_strtolower($l), mb_strtolower($day['de']))) {
+        $l .= ' (' . $day['de'] . ')';
+    }
+    return $l;
+}
+
+/** Registrations of an event filtered by the list filters. */
+function swpa_admin_filtered(array $cfg, array $f): array {
+    $out = [];
+    $q = mb_strtolower(trim((string) ($f['s'] ?? '')));
+    foreach (swpa_reg_ids($cfg['id']) as $id) {
+        $r = swpa_reg_get($id);
+        $status = $f['status'] ?? 'registered';
+        if ($status !== 'all' && $r['status'] !== $status) {
+            continue;
+        }
+        if (($f['paid'] ?? '') === 'yes' && !$r['paid']) {
+            continue;
+        }
+        if (($f['paid'] ?? '') === 'no' && ($r['paid'] || $r['total'] <= 0)) {
+            continue;
+        }
+        if (($f['type'] ?? '') !== '' && $r['type'] !== $f['type']) {
+            continue;
+        }
+        if (($f['item'] ?? '') !== '' && !in_array($f['item'], $r['data']['items'] ?? [], true)) {
+            continue;
+        }
+        if ($q !== '') {
+            $hay = mb_strtolower(implode(' ', [$r['data']['first'] ?? '', $r['data']['last'] ?? '', $r['data']['club'] ?? '',
+                                               $r['data']['email'] ?? '', $r['invoice']['number'] ?? '']));
+            if (!str_contains($hay, $q)) {
+                continue;
+            }
+        }
+        $out[] = $r;
+    }
+    return $out;
+}
+
+function swpa_admin_filters_from_request(): array {
+    $g = fn($k) => sanitize_text_field(wp_unslash((string) ($_REQUEST[$k] ?? '')));
+    return ['status' => $g('status') ?: 'registered', 'paid' => $g('paid'), 'type' => $g('type'), 'item' => $g('item'), 's' => $g('s')];
+}
+
+/* ---------- list page with statistics ---------- */
+
+function swpa_admin_list_page(): void {
+    swpa_admin_check();
+    $cfg = swpa_admin_event();
+    echo '<div class="wrap swpa-admin"><h1 class="wp-heading-inline">Anmeldungen</h1>';
+    if (!$cfg) {
+        echo '<p>Noch kein Event angelegt. <a href="' . esc_url(swpa_admin_url('swpa-events')) . '">Event anlegen</a></p></div>';
+        return;
+    }
+    echo ' <a class="page-title-action" href="' . esc_url(swpa_admin_url('swpa-edit', ['event' => $cfg['id'], 'new' => 1])) . '">Neues Ticket</a>';
+    echo ' <a class="page-title-action" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=swpa_csv&event=' . $cfg['id']), 'swpa_csv')) . '">CSV-Export</a>';
+    swpa_admin_notice();
+    swpa_admin_event_select($cfg, 'swpa');
+    swpa_admin_stats($cfg);
+
+    $f = swpa_admin_filters_from_request();
+    $regs = swpa_admin_filtered($cfg, $f);
+    // filters
+    echo '<form method="get" class="swpa-filters"><input type="hidden" name="page" value="swpa"><input type="hidden" name="event" value="' . (int) $cfg['id'] . '">';
+    echo '<select name="status">';
+    foreach (['registered' => 'aktiv', 'cancelled' => 'storniert', 'all' => 'alle'] as $k => $l) {
+        echo '<option value="' . $k . '"' . selected($f['status'], $k, false) . ">$l</option>";
+    }
+    echo '</select><select name="paid"><option value="">bezahlt: alle</option><option value="yes"' . selected($f['paid'], 'yes', false)
+        . '>bezahlt</option><option value="no"' . selected($f['paid'], 'no', false) . '>offen</option></select>';
+    echo '<select name="type"><option value="">alle Typen</option>';
+    foreach (SWPA_TYPES as $k => $l) {
+        echo '<option value="' . $k . '"' . selected($f['type'], $k, false) . '>' . esc_html($l) . '</option>';
+    }
+    echo '</select><select name="item"><option value="">alle Positionen</option>';
+    foreach ($cfg['items'] as $it) {
+        echo '<option value="' . esc_attr($it['key']) . '"' . selected($f['item'], $it['key'], false) . '>' . esc_html(swpa_admin_item_label($cfg, $it)) . '</option>';
+    }
+    echo '</select><input type="search" name="s" value="' . esc_attr($f['s']) . '" placeholder="Name, Verein, E-Mail, Rechnung">'
+        . '<button class="button">Filtern</button> <span class="swpa-count">' . count($regs) . ' Tickets</span></form>';
+
+    // table + bulk
+    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+    wp_nonce_field('swpa_bulk');
+    echo '<input type="hidden" name="action" value="swpa_bulk"><input type="hidden" name="event" value="' . (int) $cfg['id'] . '">';
+    echo '<div class="swpa-bulk"><select name="bulk"><option value="">Aktion für markierte …</option><option value="paid">als bezahlt markieren</option>'
+        . '<option value="unpaid">als nicht bezahlt markieren</option><option value="cancel">stornieren</option><option value="restore">wieder aktivieren</option>'
+        . '<option value="mail">E-Mail schreiben</option></select> <button class="button">Ausführen</button></div>';
+    echo '<table class="widefat striped swpa-table"><thead><tr><td class="check-column"><input type="checkbox" class="swpa-all"></td>'
+        . '<th>Rechnung</th><th>Name</th><th>Verein</th><th>Typ</th><th>Positionen</th><th class="num">Betrag</th><th>Zahlung</th>'
+        . '<th>Bezahlt</th><th>Status</th><th>Check-in</th><th>Aktionen</th></tr></thead><tbody>';
+    foreach ($regs as $r) {
+        $d = $r['data'];
+        $pos = [];
+        foreach ($d['items'] ?? [] as $k) {
+            $it = swpa_item($cfg, $k);
+            if ($it) {
+                $pos[] = swpa_admin_item_label($cfg, $it);
+            }
+        }
+        $edit = swpa_admin_url('swpa-edit', ['id' => $r['id'], 'event' => $cfg['id']]);
+        echo '<tr' . ($r['status'] === 'cancelled' ? ' class="swpa-cancelled"' : '') . '>'
+            . '<th class="check-column"><input type="checkbox" name="ids[]" value="' . (int) $r['id'] . '"></th>'
+            . '<td>' . esc_html($r['invoice']['number'] ?? '–') . '</td>'
+            . '<td><a href="' . esc_url($edit) . '"><strong>' . esc_html(($d['last'] ?? '') . ', ' . ($d['first'] ?? '')) . '</strong></a><br><small>' . esc_html($d['email'] ?? '') . '</small></td>'
+            . '<td>' . esc_html($d['club'] ?? '') . '</td>'
+            . '<td>' . esc_html(SWPA_TYPES[$r['type']] ?? $r['type']) . '</td>'
+            . '<td class="swpa-pos">' . esc_html(implode(', ', $pos)) . '</td>'
+            . '<td class="num">' . esc_html(swpa_money($r['total'])) . '</td>'
+            . '<td>' . esc_html(($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung') . '</td>'
+            . '<td>' . swpa_admin_toggle($r, 'paid') . '</td>'
+            . '<td>' . esc_html(SWPA_STATUS[$r['status']] ?? $r['status']) . '</td>'
+            . '<td>' . swpa_admin_toggle($r, 'checkin') . '</td>'
+            . '<td><a href="' . esc_url($edit) . '">Bearbeiten</a>'
+            . ($r['invoice'] ? ' | <a href="' . esc_url(swpa_admin_pdf_url($r['id'])) . '">PDF</a>' : '') . '</td></tr>';
+    }
+    if (!$regs) {
+        echo '<tr><td colspan="12">Keine Anmeldungen.</td></tr>';
+    }
+    echo '</tbody></table></form></div>';
+}
+
+function swpa_admin_pdf_url(int $id): string {
+    return wp_nonce_url(admin_url('admin-post.php?action=swpa_pdf&id=' . $id), 'swpa_pdf_' . $id);
+}
+
+function swpa_admin_toggle(array $r, string $flag): string {
+    $on = $flag === 'paid' ? $r['paid'] : $r['checkin'];
+    if ($flag === 'paid' && $r['total'] <= 0) {
+        return '<span class="swpa-muted">–</span>';
+    }
+    $url = wp_nonce_url(admin_url("admin-post.php?action=swpa_toggle&id={$r['id']}&flag=$flag&on=" . ($on ? 0 : 1)), 'swpa_toggle_' . $r['id']);
+    return '<a href="' . esc_url($url) . '" class="swpa-toggle' . ($on ? ' is-on' : '') . '" data-id="' . (int) $r['id'] . '" data-flag="' . $flag
+        . '" data-nonce="' . esc_attr(wp_create_nonce('swpa_toggle_' . $r['id'])) . '">' . ($on ? '✔ ja' : '✘ nein') . '</a>';
+}
+
+function swpa_admin_stats(array $cfg): void {
+    $st = swpa_event_stats($cfg);
+    $cell = function (array $it) use ($st) {
+        $n = $st['items'][$it['key']] ?? 0;
+        return $n . ($it['cap'] > 0 ? ' / ' . $it['cap'] : '');
+    };
+    echo '<div class="swpa-stats">';
+    // per day
+    $days = $cfg['days'];
+    $days[] = ['key' => '', 'de' => 'ohne Tag'];
+    echo '<div class="swpa-card"><h3>Je Tag</h3><table class="widefat"><thead><tr><th></th>';
+    foreach ($days as $d) {
+        echo '<th>' . esc_html($d['de']) . '</th>';
+    }
+    echo '</tr></thead><tbody><tr><th>Teilnahme (Turnier/Workshop)</th>';
+    foreach ($days as $d) {
+        echo '<td><strong>' . ($d['key'] === '' ? '' : (int) ($st['days'][$d['key']] ?? 0)) . '</strong></td>';
+    }
+    echo '</tr>';
+    foreach (SWPA_GROUPS as $g => $gl) {
+        $rows = array_filter($cfg['items'], fn($it) => $it['group'] === $g);
+        foreach ($rows as $it) {
+            echo '<tr><th>' . esc_html($gl[0] . ': ' . $it['de']) . '</th>';
+            foreach ($days as $d) {
+                echo '<td>' . ($it['day'] === $d['key'] ? esc_html($cell($it)) : '') . '</td>';
+            }
+            echo '</tr>';
+        }
+    }
+    echo '</tbody></table></div>';
+
+    // money and types
+    echo '<div class="swpa-card"><h3>Tickets & Geld</h3><table class="widefat"><tbody>'
+        . '<tr><th>Aktive Tickets</th><td>' . (int) $st['regs'] . ' <small>(' . (int) $st['cancelled'] . ' storniert)</small></td></tr>';
+    foreach (SWPA_TYPES as $k => $l) {
+        if (!empty($st['types'][$k])) {
+            echo '<tr><th>' . esc_html($l) . '</th><td>' . (int) $st['types'][$k] . '</td></tr>';
+        }
+    }
+    echo '<tr><th>Summe</th><td>' . esc_html(swpa_money($st['sum'])) . '</td></tr>'
+        . '<tr><th>Bezahlt</th><td>' . esc_html(swpa_money($st['paid'])) . ' (' . (int) $st['n_paid'] . ')</td></tr>'
+        . '<tr><th>Offen</th><td>' . esc_html(swpa_money($st['open'])) . ' (' . (int) $st['n_open'] . ')</td></tr>';
+    foreach ($st['payments'] as $p => $n) {
+        echo '<tr><th>' . esc_html(SWPA_PAYMENTS[$p][0] ?? $p) . '</th><td>' . (int) $n . '</td></tr>';
+    }
+    echo '</tbody></table></div>';
+
+    // answers and consents
+    echo '<div class="swpa-card"><h3>Fragen & Zustimmungen</h3><table class="widefat"><tbody>';
+    foreach ($cfg['questions'] ?? [] as $q) {
+        $parts = [];
+        foreach ($q['options'] as $o) {
+            $parts[] = esc_html($o['de']) . ': <strong>' . (int) ($st['answers'][$q['key']][$o['key']] ?? 0) . '</strong>';
+        }
+        echo '<tr><th>' . esc_html($q['de']) . '</th><td>' . implode(' · ', $parts) . '</td></tr>';
+    }
+    foreach ($cfg['consents'] as $c) {
+        $y = (int) ($st['consents'][$c['key']]['yes'] ?? 0);
+        $n = (int) ($st['consents'][$c['key']]['no'] ?? 0) + (int) ($st['consents'][$c['key']]['none'] ?? 0);
+        echo '<tr><th title="' . esc_attr($c['de']) . '">' . esc_html(mb_strimwidth($c['de'], 0, 50, '…')) . '</th><td>ja <strong>' . $y . '</strong> · nein ' . $n . '</td></tr>';
+    }
+    echo '</tbody></table></div></div>';
+}
+
+/* ---------- actions: toggle, bulk ---------- */
+
+add_action('admin_post_swpa_toggle', 'swpa_action_toggle');
+add_action('wp_ajax_swpa_toggle', 'swpa_action_toggle');
+
+function swpa_action_toggle(): void {
+    swpa_admin_check();
+    $id = (int) ($_REQUEST['id'] ?? 0);
+    check_admin_referer('swpa_toggle_' . $id);
+    $flag = sanitize_key((string) ($_REQUEST['flag'] ?? ''));
+    $on = !empty($_REQUEST['on']);
+    $ok = swpa_reg_set_flag($id, $flag, $on);
+    if (wp_doing_ajax()) {
+        $ok ? wp_send_json_success(['on' => $on]) : wp_send_json_error();
+    }
+    wp_safe_redirect(wp_get_referer() ?: swpa_admin_url('swpa'));
+    exit;
+}
+
+add_action('admin_post_swpa_bulk', function () {
+    swpa_admin_check();
+    check_admin_referer('swpa_bulk');
+    $ids = array_map('intval', (array) ($_POST['ids'] ?? []));
+    $bulk = sanitize_key((string) ($_POST['bulk'] ?? ''));
+    $event = (int) ($_POST['event'] ?? 0);
+    $back = wp_get_referer() ?: swpa_admin_url('swpa', ['event' => $event]);
+    if (!$ids || $bulk === '') {
+        wp_safe_redirect(add_query_arg('swpa_err', 'Nichts markiert oder keine Aktion gewählt.', $back));
+        exit;
+    }
+    if ($bulk === 'mail') {
+        wp_safe_redirect(swpa_admin_url('swpa-mail', ['event' => $event, 'ids' => implode(',', $ids)]));
+        exit;
+    }
+    $n = 0;
+    foreach ($ids as $id) {
+        $r = swpa_reg_get($id);
+        if (!$r || $r['event'] !== $event) {
+            continue;
+        }
+        match ($bulk) {
+            'paid'    => swpa_reg_set_flag($id, 'paid', true),
+            'unpaid'  => swpa_reg_set_flag($id, 'paid', false),
+            'cancel'  => update_post_meta($id, '_swpa_status', 'cancelled'),
+            'restore' => update_post_meta($id, '_swpa_status', 'registered'),
+            default   => null,
+        };
+        $n++;
+    }
+    wp_safe_redirect(add_query_arg('swpa_msg', "$n Tickets geändert.", $back));
+    exit;
+});
+
+/* ---------- edit / new ticket ---------- */
+
+function swpa_admin_edit_page(): void {
+    swpa_admin_check();
+    $id = (int) ($_GET['id'] ?? 0);
+    $reg = $id ? swpa_reg_get($id) : null;
+    $cfg = $reg ? swpa_event_cfg($reg['event']) : swpa_admin_event();
+    echo '<div class="wrap swpa-admin">';
+    if (!$cfg) {
+        echo '<h1>Ticket</h1><p>Noch kein Event angelegt.</p></div>';
+        return;
+    }
+    if ($id && !$reg) {
+        echo '<h1>Ticket</h1><p>Anmeldung nicht gefunden.</p></div>';
+        return;
+    }
+    $d = $reg['data'] ?? ['items' => [], 'answers' => [], 'consents' => [], 'payment' => $cfg['payments'][0] ?? 'transfer', 'bill_country' => 'Deutschland'];
+    $v = fn($k) => esc_attr((string) ($d[$k] ?? ''));
+    echo '<h1>' . ($reg ? 'Ticket bearbeiten: ' . esc_html(($d['first'] ?? '') . ' ' . ($d['last'] ?? '')) : 'Neues Ticket') . ' <small>– ' . esc_html($cfg['title_de']) . '</small></h1>';
+    swpa_admin_notice();
+    if ($reg) {
+        echo '<p class="swpa-meta">Angemeldet am ' . esc_html(wp_date('d.m.Y H:i', strtotime($reg['created']))) . ' · Sprache ' . esc_html(strtoupper($reg['lang']))
+            . ($reg['invoice'] ? ' · Rechnung ' . esc_html($reg['invoice']['number']) . ' vom ' . esc_html(wp_date('d.m.Y', strtotime($reg['invoice']['date'])))
+                . ' · <a href="' . esc_url(swpa_admin_pdf_url($reg['id'])) . '">Rechnung PDF</a>' : ' · keine Rechnung')
+            . ' · Betrag <strong>' . esc_html(swpa_money($reg['total'])) . '</strong></p>';
+        $hist = get_post_meta($reg['id'], '_swpa_invoice_history', true);
+        if (is_array($hist) && $hist) {
+            echo '<p class="swpa-meta">Frühere Rechnungen: ' . esc_html(implode(', ', array_map(fn($h) => "{$h['number']} (" . swpa_money((float) ($h['total'] ?? 0)) . ", ersetzt {$h['replaced']})", $hist))) . '</p>';
+        }
+    }
+    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="swpa-edit">';
+    wp_nonce_field('swpa_save');
+    echo '<input type="hidden" name="action" value="swpa_save"><input type="hidden" name="id" value="' . (int) $id . '"><input type="hidden" name="event" value="' . (int) $cfg['id'] . '">';
+
+    $in = fn($name, $label, $type = 'text') => '<label><span>' . esc_html($label) . '</span><input type="' . $type . '" name="' . $name . '" value="' . $v($name) . '"></label>';
+    echo '<div class="swpa-cols"><fieldset><legend>Ticket</legend>';
+    echo '<label><span>Typ</span><select name="type">';
+    foreach (SWPA_TYPES as $k => $l) {
+        echo '<option value="' . $k . '"' . selected($reg['type'] ?? 'participant', $k, false) . '>' . esc_html($l) . '</option>';
+    }
+    echo '</select></label>';
+    echo '<label><span>Preis manuell (€, leer = automatisch)</span><input type="text" name="override" value="' . esc_attr((string) ($reg['override'] ?? '')) . '" placeholder="automatisch"></label>';
+    echo '<label><span>Status</span><select name="status">';
+    foreach (SWPA_STATUS as $k => $l) {
+        echo '<option value="' . $k . '"' . selected($reg['status'] ?? 'registered', $k, false) . '>' . esc_html($l) . '</option>';
+    }
+    echo '</select></label>';
+    echo '<label><span>Zahlung</span><select name="payment">';
+    foreach (SWPA_PAYMENTS as $k => $l) {
+        echo '<option value="' . $k . '"' . selected($d['payment'] ?? '', $k, false) . '>' . esc_html($l[0]) . '</option>';
+    }
+    echo '</select></label>';
+    echo '<label><span>Sprache (Mails, Rechnung)</span><select name="lang"><option value="de">Deutsch</option><option value="en"' . selected($reg['lang'] ?? 'de', 'en', false) . '>Englisch</option></select></label>';
+    echo '<label class="swpa-inline"><input type="checkbox" name="paid" value="1"' . checked(!empty($reg['paid']), true, false) . '> bezahlt</label>';
+    echo '<label class="swpa-inline"><input type="checkbox" name="checkin" value="1"' . checked(!empty($reg['checkin']), true, false) . '> eingecheckt</label>';
+    echo '<label><span>Interne Notiz</span><textarea name="admin_note" rows="3">' . esc_textarea($reg['admin_note'] ?? '') . '</textarea></label>';
+    echo '</fieldset>';
+
+    echo '<fieldset><legend>Person</legend>' . $in('first', 'Vorname') . $in('last', 'Nachname') . $in('email', 'E-Mail', 'email')
+        . $in('nationality', 'Nationalität') . $in('club', 'Verein') . $in('hr_id', 'HEMA-Ratings-ID');
+    if ($cfg['ddhf']) {
+        echo '<label><span>' . esc_html($cfg['ddhf_label_de'] ?? 'DDHF') . '</span><select name="ddhf"><option value="">–</option>';
+        foreach ($cfg['ddhf'] as $o) {
+            echo '<option value="' . esc_attr($o['key']) . '"' . selected($d['ddhf'] ?? '', $o['key'], false) . '>' . esc_html($o['de']) . '</option>';
+        }
+        echo '</select></label>';
+    }
+    echo '<label><span>Anmerkung der Person</span><textarea name="note" rows="3">' . esc_textarea($d['note'] ?? '') . '</textarea></label></fieldset>';
+
+    echo '<fieldset><legend>Rechnungsadresse</legend>' . $in('bill_name', 'Name / Firma') . $in('bill_street', 'Straße') . $in('bill_zip', 'PLZ')
+        . $in('bill_city', 'Ort') . $in('bill_country', 'Land') . '</fieldset></div>';
+
+    // items per day
+    echo '<fieldset class="swpa-items"><legend>Positionen</legend><div class="swpa-cols">';
+    $days = $cfg['days'];
+    $days[] = ['key' => '', 'de' => 'Ohne Tag'];
+    foreach ($days as $day) {
+        $its = array_filter($cfg['items'], fn($it) => $it['day'] === $day['key']);
+        if (!$its) {
+            continue;
+        }
+        echo '<div><h4>' . esc_html($day['de']) . '</h4>';
+        foreach ($its as $it) {
+            echo '<label class="swpa-inline"><input type="checkbox" name="items[]" value="' . esc_attr($it['key']) . '"'
+                . checked(in_array($it['key'], $d['items'] ?? [], true), true, false) . '> ' . esc_html(SWPA_GROUPS[$it['group']][0] . ': ' . $it['de'])
+                . ' <small>(' . esc_html($it['price'] > 0 ? swpa_money($it['price']) : 'inkl./frei') . ')</small></label>';
+        }
+        echo '</div>';
+    }
+    echo '</div></fieldset>';
+
+    // answers and consents
+    echo '<div class="swpa-cols"><fieldset><legend>Fragen</legend>';
+    foreach ($cfg['questions'] ?? [] as $q) {
+        echo '<label><span>' . esc_html($q['de']) . '</span><select name="answers[' . esc_attr($q['key']) . ']"><option value="">–</option>';
+        foreach ($q['options'] as $o) {
+            echo '<option value="' . esc_attr($o['key']) . '"' . selected($d['answers'][$q['key']] ?? '', $o['key'], false) . '>' . esc_html($o['de']) . '</option>';
+        }
+        echo '</select></label>';
+    }
+    echo '</fieldset><fieldset><legend>Zustimmungen</legend>';
+    foreach ($cfg['consents'] as $c) {
+        $val = $d['consents'][$c['key']] ?? '';
+        if (($c['type'] ?? 'check') === 'yesno') {
+            echo '<label><span>' . esc_html(mb_strimwidth($c['de'], 0, 80, '…')) . '</span><select name="consents[' . esc_attr($c['key']) . ']">'
+                . '<option value="">–</option><option value="yes"' . selected($val, 'yes', false) . '>ja</option><option value="no"' . selected($val, 'no', false) . '>nein</option></select></label>';
+        } else {
+            echo '<label class="swpa-inline" title="' . esc_attr($c['de']) . '"><input type="checkbox" name="consents[' . esc_attr($c['key']) . ']" value="1"'
+                . checked($val, 'yes', false) . '> ' . esc_html(mb_strimwidth($c['de'], 0, 80, '…')) . '</label>';
+        }
+    }
+    echo '</fieldset></div>';
+
+    echo '<p class="swpa-actions">';
+    if ($reg && $reg['invoice']) {
+        echo '<label class="swpa-inline"><input type="checkbox" name="reissue" value="1"> neue Rechnungsnummer vergeben, falls sich der Betrag ändert (alte Rechnung wird aufbewahrt)</label><br>';
+    }
+    if (!$reg) {
+        echo '<label class="swpa-inline"><input type="checkbox" name="send_confirmation" value="1"> Bestätigung per E-Mail senden</label><br>';
+    }
+    echo '<button class="button button-primary">Speichern</button> ';
+    if ($reg) {
+        echo '<button class="button" name="resend" value="1">Speichern und Bestätigung erneut senden</button> '
+            . '<a class="button" href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'ids' => $reg['id']])) . '">E-Mail schreiben</a> ';
+    }
+    echo '<a href="' . esc_url(swpa_admin_url('swpa', ['event' => $cfg['id']])) . '">zurück zur Liste</a></p></form>';
+
+    if ($reg && $reg['mails']) {
+        echo '<h3>Gesendete E-Mails</h3><ul class="swpa-maillog">';
+        foreach (array_reverse($reg['mails']) as $m) {
+            echo '<li>' . esc_html(wp_date('d.m.Y H:i', strtotime($m['date'])) . ' – ' . $m['subject']) . '</li>';
+        }
+        echo '</ul>';
+    }
+    echo '</div>';
+}
+
+add_action('admin_post_swpa_save', function () {
+    swpa_admin_check();
+    check_admin_referer('swpa_save');
+    $id = (int) ($_POST['id'] ?? 0);
+    $cfg = swpa_event_cfg((int) ($_POST['event'] ?? 0));
+    if (!$cfg) {
+        wp_die('Event nicht gefunden.');
+    }
+    $in = wp_unslash($_POST);
+    $res = swpa_reg_save_admin($cfg, $id, $in);
+    $args = ['event' => $cfg['id']];
+    if (!$res['ok']) {
+        $args += $id ? ['id' => $id] : ['new' => 1];
+        wp_safe_redirect(swpa_admin_url('swpa-edit', $args + ['swpa_err' => implode(' ', $res['errors'])]));
+        exit;
+    }
+    $id = $res['id'];
+    $msg = 'Gespeichert.';
+    // capacity: admins may overbook, but get a warning
+    $counts = swpa_item_counts($cfg['id']);
+    $over = [];
+    foreach (swpa_reg_get($id)['data']['items'] ?? [] as $k) {
+        $it = swpa_item($cfg, $k);
+        if ($it && $it['cap'] > 0 && ($counts[$k] ?? 0) > $it['cap']) {
+            $over[] = swpa_admin_item_label($cfg, $it) . ' (' . $counts[$k] . '/' . $it['cap'] . ')';
+        }
+    }
+    if ($over) {
+        $msg .= ' Achtung, überbucht: ' . implode(', ', $over) . '.';
+    }
+    $reg = swpa_reg_get($id);
+    if ($res['changed_total'] && !empty($_POST['reissue'])) {
+        $inv = swpa_invoice_reissue($id, $res['old_total']);
+        $msg .= ' Neue Rechnung ' . ($inv['number'] ?? '') . '.';
+    } elseif (!$reg['invoice'] && $reg['total'] > 0) {
+        $inv = swpa_invoice_create($id);
+        $msg .= ' Rechnung ' . ($inv['number'] ?? '') . ' angelegt.';
+    } elseif ($res['changed_total']) {
+        $msg .= ' Hinweis: Betrag geändert, Rechnungsnummer bleibt gleich.';
+    }
+    if (!empty($_POST['resend']) || !empty($_POST['send_confirmation'])) {
+        swpa_mail_confirmation($id);
+        swpa_reg_log_mail($id, 'Bestätigung');
+        $msg .= ' Bestätigung gesendet.';
+    }
+    wp_safe_redirect(swpa_admin_url('swpa-edit', $args + ['id' => $id, 'swpa_msg' => $msg]));
+    exit;
+});
+
+/* ---------- invoice PDF ---------- */
+
+add_action('admin_post_swpa_pdf', function () {
+    swpa_admin_check();
+    $id = (int) ($_GET['id'] ?? 0);
+    check_admin_referer('swpa_pdf_' . $id);
+    $reg = swpa_reg_get($id);
+    $pdf = swpa_invoice_pdf($id);
+    if (!$reg || $pdf === null) {
+        wp_die('Keine Rechnung vorhanden.');
+    }
+    nocache_headers();
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: inline; filename="Rechnung-' . sanitize_file_name($reg['invoice']['number']) . '.pdf"');
+    echo $pdf; // phpcs:ignore WordPress.Security.EscapeOutput -- binary PDF
+    exit;
+});
+
+/* ---------- CSV export ---------- */
+
+add_action('admin_post_swpa_csv', function () {
+    swpa_admin_check();
+    check_admin_referer('swpa_csv');
+    $cfg = swpa_event_cfg((int) ($_GET['event'] ?? 0));
+    if (!$cfg) {
+        wp_die('Event nicht gefunden.');
+    }
+    $head = ['ID', 'Rechnung', 'Angemeldet', 'Status', 'Typ', 'Vorname', 'Nachname', 'E-Mail', 'Nationalität', 'Verein',
+             $cfg['ddhf_label_de'] ?? 'DDHF', 'HEMA-Ratings-ID'];
+    foreach ($cfg['items'] as $it) {
+        $head[] = swpa_admin_item_label($cfg, $it);
+    }
+    foreach ($cfg['questions'] ?? [] as $q) {
+        $head[] = $q['de'];
+    }
+    foreach ($cfg['consents'] as $c) {
+        $head[] = 'Zustimmung: ' . mb_strimwidth($c['de'], 0, 40, '…');
+    }
+    array_push($head, 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache');
+    $rows = [$head];
+    foreach (swpa_reg_ids($cfg['id']) as $id) {
+        $r = swpa_reg_get($id);
+        $d = $r['data'];
+        $row = [$r['id'], $r['invoice']['number'] ?? '', $r['created'], SWPA_STATUS[$r['status']] ?? $r['status'], SWPA_TYPES[$r['type']] ?? $r['type'],
+                $d['first'] ?? '', $d['last'] ?? '', $d['email'] ?? '', $d['nationality'] ?? '', $d['club'] ?? '',
+                swpa_option_label($cfg['ddhf'], (string) ($d['ddhf'] ?? ''), 'de'), $d['hr_id'] ?? ''];
+        foreach ($cfg['items'] as $it) {
+            $row[] = in_array($it['key'], $d['items'] ?? [], true) ? 'x' : '';
+        }
+        foreach ($cfg['questions'] ?? [] as $q) {
+            $row[] = swpa_option_label($q['options'], (string) ($d['answers'][$q['key']] ?? ''), 'de');
+        }
+        foreach ($cfg['consents'] as $c) {
+            $row[] = ['yes' => 'ja', 'no' => 'nein'][$d['consents'][$c['key']] ?? ''] ?? '';
+        }
+        array_push($row, ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung', number_format($r['total'], 2, ',', ''),
+                   $r['paid'] ? 'ja' : 'nein', $r['checkin'] ? 'ja' : 'nein', $d['bill_name'] ?? '', $d['bill_street'] ?? '',
+                   $d['bill_zip'] ?? '', $d['bill_city'] ?? '', $d['bill_country'] ?? '', $d['note'] ?? '', $r['admin_note'], $r['lang']);
+        $rows[] = $row;
+    }
+    nocache_headers();
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="anmeldungen-' . sanitize_file_name($cfg['slug'] ?: (string) $cfg['id']) . '-' . wp_date('Ymd-Hi') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    foreach ($rows as $row) {
+        // neutralise spreadsheet formulas in user input
+        $row = array_map(fn($c) => is_string($c) && $c !== '' && in_array($c[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'" . $c : $c, $row);
+        fputcsv($out, $row, ';', '"', '');
+    }
+    fclose($out);
+    exit;
+});
+
+/* ---------- e-mails ---------- */
+
+const SWPA_MAIL_PRESETS = [
+    'reminder' => [
+        'Zahlungserinnerung {event} / Payment reminder ({rechnung})',
+        "Hallo {vorname},\n\nfür deine Anmeldung zu {event} haben wir noch keine Zahlung erhalten. Bitte überweise {betrag} mit dem Verwendungszweck {rechnung} {nachname}. Falls du schon bezahlt hast, ignoriere diese E-Mail bitte.\n\n####\n\nHi {vorname},\n\nwe have not yet received the payment for your registration for {event}. Please transfer {betrag} with the reference {rechnung} {nachname}. If you have already paid, please ignore this e-mail.\n\nViele Grüße / Best regards",
+    ],
+    'info' => [
+        'Infos zu {event} / Information about {event}',
+        "Hallo {vorname},\n\n…\n\n####\n\nHi {vorname},\n\n…\n\nViele Grüße / Best regards",
+    ],
+];
+
+/** Recipients for the mail page: explicit ids or a filter ('all', 'unpaid', 'item:KEY', 'type:KEY'). */
+function swpa_mail_recipients(array $cfg, string $mode, array $ids): array {
+    $out = [];
+    foreach (swpa_reg_ids($cfg['id']) as $id) {
+        $r = swpa_reg_get($id);
+        if ($mode === 'ids') {
+            if (in_array($id, $ids, true)) {
+                $out[] = $r;
+            }
+            continue;
+        }
+        if ($r['status'] === 'cancelled') {
+            continue;
+        }
+        $ok = match (true) {
+            $mode === 'all' => true,
+            $mode === 'unpaid' => !$r['paid'] && $r['total'] > 0,
+            str_starts_with($mode, 'item:') => in_array(substr($mode, 5), $r['data']['items'] ?? [], true),
+            str_starts_with($mode, 'type:') => $r['type'] === substr($mode, 5),
+            default => false,
+        };
+        if ($ok) {
+            $out[] = $r;
+        }
+    }
+    return $out;
+}
+
+function swpa_admin_mail_page(): void {
+    swpa_admin_check();
+    $cfg = swpa_admin_event();
+    echo '<div class="wrap swpa-admin"><h1>E-Mails</h1>';
+    if (!$cfg) {
+        echo '<p>Noch kein Event angelegt.</p></div>';
+        return;
+    }
+    swpa_admin_notice();
+    swpa_admin_event_select($cfg, 'swpa-mail');
+    $ids = array_values(array_filter(array_map('intval', explode(',', (string) ($_REQUEST['ids'] ?? '')))));
+    $mode = sanitize_text_field(wp_unslash((string) ($_REQUEST['mode'] ?? ($ids ? 'ids' : 'all'))));
+    $preset = sanitize_key((string) ($_GET['preset'] ?? ''));
+    $subject = isset($_POST['subject']) ? sanitize_text_field(wp_unslash((string) $_POST['subject'])) : (SWPA_MAIL_PRESETS[$preset][0] ?? '');
+    $body = isset($_POST['body']) ? sanitize_textarea_field(wp_unslash((string) $_POST['body'])) : (SWPA_MAIL_PRESETS[$preset][1] ?? '');
+    $attach = !empty($_POST['attach']);
+    $preview = !empty($_POST['preview']);
+    if ($preview) {
+        check_admin_referer('swpa_mail');
+    }
+    $rcpt = swpa_mail_recipients($cfg, $mode, $ids);
+
+    echo '<p>Vorlagen: <a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => 'reminder', 'mode' => 'unpaid'])) . '">Zahlungserinnerung (an alle Unbezahlten)</a> · '
+        . '<a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => 'info', 'mode' => $mode, 'ids' => implode(',', $ids)])) . '">Info-Mail</a></p>';
+    echo '<form method="post" action="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id']])) . '" class="swpa-mail">';
+    wp_nonce_field('swpa_mail');
+    echo '<input type="hidden" name="ids" value="' . esc_attr(implode(',', $ids)) . '">';
+    echo '<label><span>Empfänger</span><select name="mode">';
+    $modes = ['all' => 'alle aktiven Tickets', 'unpaid' => 'alle unbezahlten'];
+    if ($ids) {
+        $modes = ['ids' => count($ids) . ' ausgewählte Tickets'] + $modes;
+    }
+    foreach (SWPA_TYPES as $k => $l) {
+        $modes["type:$k"] = "Typ: $l";
+    }
+    foreach ($cfg['items'] as $it) {
+        $modes['item:' . $it['key']] = 'Position: ' . swpa_admin_item_label($cfg, $it);
+    }
+    foreach ($modes as $k => $l) {
+        echo '<option value="' . esc_attr($k) . '"' . selected($mode, $k, false) . '>' . esc_html($l) . '</option>';
+    }
+    echo '</select></label>';
+    echo '<label><span>Betreff</span><input type="text" name="subject" value="' . esc_attr($subject) . '" required></label>';
+    echo '<label><span>Text</span><textarea name="body" rows="14" required>' . esc_textarea($body) . '</textarea></label>';
+    echo '<p class="description">Platzhalter: {vorname} {nachname} {betrag} {rechnung} {event}. Jede Person bekommt eine eigene E-Mail.</p>';
+    echo '<label class="swpa-inline"><input type="checkbox" name="attach" value="1"' . checked($attach, true, false) . '> Rechnung als PDF anhängen (wenn vorhanden)</label>';
+    echo '<p><button class="button" name="preview" value="1">Empfänger anzeigen</button> ';
+    if ($preview && $rcpt) {
+        echo '<button class="button button-primary" formaction="' . esc_url(admin_url('admin-post.php')) . '" name="action" value="swpa_mail_send" '
+            . 'onclick="return confirm(\'E-Mail an ' . count($rcpt) . ' Personen senden?\')">An ' . count($rcpt) . ' Personen senden</button>';
+    }
+    echo '</p><input type="hidden" name="event" value="' . (int) $cfg['id'] . '"></form>';
+    if ($preview) {
+        echo '<h3>' . count($rcpt) . ' Empfänger</h3><ul class="swpa-rcpt">';
+        foreach ($rcpt as $r) {
+            echo '<li>' . esc_html("{$r['data']['first']} {$r['data']['last']} <{$r['data']['email']}>") . '</li>';
+        }
+        echo '</ul>';
+        if ($rcpt) {
+            echo '<h3>Vorschau (erste Person)</h3><pre class="swpa-preview">' . esc_html(swpa_mail_placeholders($subject, $cfg, $rcpt[0]) . "\n\n" . swpa_mail_placeholders($body, $cfg, $rcpt[0])) . '</pre>';
+        }
+    }
+    echo '</div>';
+}
+
+add_action('admin_post_swpa_mail_send', function () {
+    swpa_admin_check();
+    check_admin_referer('swpa_mail');
+    $cfg = swpa_event_cfg((int) ($_POST['event'] ?? 0));
+    if (!$cfg) {
+        wp_die('Event nicht gefunden.');
+    }
+    $ids = array_values(array_filter(array_map('intval', explode(',', (string) ($_POST['ids'] ?? '')))));
+    $mode = sanitize_text_field(wp_unslash((string) ($_POST['mode'] ?? 'all')));
+    $subject = sanitize_text_field(wp_unslash((string) ($_POST['subject'] ?? '')));
+    $body = sanitize_textarea_field(wp_unslash((string) ($_POST['body'] ?? '')));
+    if ($subject === '' || $body === '') {
+        wp_safe_redirect(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'swpa_err' => 'Betreff und Text fehlen.']));
+        exit;
+    }
+    $set = swpa_settings();
+    $headers = ['Content-Type: text/plain; charset=UTF-8'];
+    if (is_email($set['reply_to'])) {
+        $headers[] = 'Reply-To: ' . $set['reply_to'];
+    }
+    $sent = 0;
+    $fail = 0;
+    foreach (swpa_mail_recipients($cfg, $mode, $ids) as $r) {
+        $files = [];
+        if (!empty($_POST['attach']) && $r['invoice']) {
+            $files[] = swpa_invoice_pdf_file($r['id']);
+        }
+        $subj = swpa_mail_placeholders($subject, $cfg, $r);
+        $ok = wp_mail($r['data']['email'], $subj, swpa_mail_placeholders($body, $cfg, $r), $headers, array_filter($files));
+        foreach (array_filter($files) as $f) {
+            @unlink($f);
+            @rmdir(dirname($f));
+        }
+        if ($ok) {
+            swpa_reg_log_mail($r['id'], $subj);
+            $sent++;
+        } else {
+            $fail++;
+        }
+    }
+    wp_safe_redirect(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'swpa_msg' => "$sent E-Mails gesendet" . ($fail ? ", $fail fehlgeschlagen" : '') . '.']));
+    exit;
+});
+
+/* ---------- settings ---------- */
+
+function swpa_admin_settings_page(): void {
+    swpa_admin_check();
+    $s = swpa_settings();
+    echo '<div class="wrap swpa-admin"><h1>Einstellungen</h1>';
+    swpa_admin_notice();
+    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="swpa-settings">';
+    wp_nonce_field('swpa_settings');
+    echo '<input type="hidden" name="action" value="swpa_settings"><table class="form-table">';
+    foreach (SWPA_SETTING_FIELDS as $k => [$label, $type]) {
+        echo '<tr><th><label for="swpa-' . $k . '">' . esc_html($label) . '</label></th><td>';
+        if ($type === 'textarea') {
+            echo '<textarea id="swpa-' . $k . '" name="' . $k . '" rows="3" class="large-text">' . esc_textarea($s[$k]) . '</textarea>';
+        } else {
+            echo '<input id="swpa-' . $k . '" type="' . ($type === 'email' ? 'email' : 'text') . '" name="' . $k . '" value="' . esc_attr($s[$k]) . '" class="regular-text">';
+        }
+        echo '</td></tr>';
+    }
+    echo '</table><p><button class="button button-primary">Speichern</button></p></form></div>';
+}
+
+add_action('admin_post_swpa_settings', function () {
+    swpa_admin_check();
+    check_admin_referer('swpa_settings');
+    swpa_settings_save($_POST);
+    wp_safe_redirect(swpa_admin_url('swpa-settings', ['swpa_msg' => 'Einstellungen gespeichert.']));
+    exit;
+});

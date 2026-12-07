@@ -1,0 +1,328 @@
+<?php
+/* Backend: event list and event editor (page=swpa-events). The menu entry is registered in admin.php. */
+
+defined('ABSPATH') || exit;
+
+add_action('admin_post_swpa_event_save', 'swpa_admin_event_save');
+add_action('admin_post_swpa_event_new', 'swpa_admin_event_new');
+add_action('admin_post_swpa_event_dup', 'swpa_admin_event_dup');
+add_action('admin_post_swpa_event_seed', 'swpa_admin_event_seed');
+
+function swpa_admin_events_url(array $args = []): string {
+    return add_query_arg($args, admin_url('admin.php?page=swpa-events'));
+}
+
+function swpa_admin_event_guard(string $action): void {
+    if (!current_user_can(SWPA_CAP)) {
+        wp_die('Keine Berechtigung.', 403);
+    }
+    check_admin_referer($action);
+}
+
+const SWPA_EVENT_MSGS = [
+    'saved'    => ['success', 'Event gespeichert.'],
+    'created'  => ['success', 'Neues Event angelegt. Bitte Kurzname, Titel und Termine eintragen und speichern.'],
+    'dup'      => ['success', 'Event dupliziert (inaktiv). Bitte Kurzname, Titel und Termine anpassen.'],
+    'seeded'   => ['success', 'Torneo di Spada 2027 angelegt (inaktiv). Preise und Texte prüfen, dann „Anmeldung aktiv“ setzen.'],
+    'slug'     => ['error', 'Der Kurzname ist schon bei einem anderen Event vergeben – der alte Kurzname wurde behalten.'],
+    'noslug'   => ['error', 'Bitte einen Kurznamen angeben (z.B. tds-2027).'],
+    'notfound' => ['error', 'Event nicht gefunden.'],
+];
+
+/** How often items, question options and DDHF options were chosen (active registrations). */
+function swpa_admin_event_usage(int $event_id): array {
+    $u = ['items' => [], 'options' => [], 'ddhf' => [], 'total' => 0];
+    foreach (swpa_reg_ids($event_id) as $rid) {
+        if (get_post_meta($rid, '_swpa_status', true) === 'cancelled') {
+            continue;
+        }
+        $u['total']++;
+        $d = get_post_meta($rid, '_swpa_data', true);
+        $d = is_array($d) ? $d : [];
+        foreach ((array) ($d['items'] ?? []) as $k) {
+            $u['items'][$k] = ($u['items'][$k] ?? 0) + 1;
+        }
+        foreach ((array) ($d['answers'] ?? []) as $q => $o) {
+            $u['options'][$q][$o] = ($u['options'][$q][$o] ?? 0) + 1;
+        }
+        if (!empty($d['ddhf'])) {
+            $u['ddhf'][$d['ddhf']] = ($u['ddhf'][$d['ddhf']] ?? 0) + 1;
+        }
+    }
+    return $u;
+}
+
+/* ---------------------------------------------------------------- actions */
+
+function swpa_admin_event_new(): void {
+    swpa_admin_event_guard('swpa_event_new');
+    $cfg = swpa_event_template();
+    $cfg['title_de'] = 'Neues Event';
+    $id = swpa_event_store(0, $cfg);
+    wp_safe_redirect(swpa_admin_events_url($id ? ['edit' => $id, 'msg' => 'created'] : ['msg' => 'notfound']));
+    exit;
+}
+
+function swpa_admin_event_dup(): void {
+    swpa_admin_event_guard('swpa_event_dup');
+    $src = swpa_event_cfg((int) ($_GET['id'] ?? 0));
+    if (!$src) {
+        wp_safe_redirect(swpa_admin_events_url(['msg' => 'notfound']));
+        exit;
+    }
+    $cfg = swpa_event_fresh_keys($src);
+    $cfg['title_de'] .= ' (Kopie)';
+    $cfg['active'] = false;
+    $base = $cfg['slug'] !== '' ? $cfg['slug'] : 'event';
+    for ($n = 2; !swpa_event_slug_free($cfg['slug'] = "$base-kopie" . ($n > 2 ? "-$n" : '')); $n++) {
+    }
+    $id = swpa_event_store(0, $cfg);
+    wp_safe_redirect(swpa_admin_events_url(['edit' => $id, 'msg' => 'dup']));
+    exit;
+}
+
+function swpa_admin_event_seed(): void {
+    swpa_admin_event_guard('swpa_event_seed');
+    $id = swpa_event_seed_tds2027();
+    wp_safe_redirect(swpa_admin_events_url(['edit' => $id, 'msg' => 'seeded']));
+    exit;
+}
+
+function swpa_admin_event_save(): void {
+    swpa_admin_event_guard('swpa_event_save');
+    $id = (int) ($_POST['event_id'] ?? 0);
+    $old = swpa_event_cfg($id);
+    if (!$old) {
+        wp_safe_redirect(swpa_admin_events_url(['msg' => 'notfound']));
+        exit;
+    }
+    $cfg = swpa_event_sanitize((array) ($_POST['cfg'] ?? []), $old);
+    $msg = 'saved';
+    if ($cfg['slug'] === '') {
+        $cfg['slug'] = $old['slug'] ?? '';
+        $msg = 'noslug';
+    } elseif (!swpa_event_slug_free($cfg['slug'], $id)) {
+        $cfg['slug'] = $old['slug'] ?? '';
+        $msg = 'slug';
+    }
+    swpa_event_store($id, $cfg);
+    wp_safe_redirect(swpa_admin_events_url(['edit' => $id, 'msg' => $msg]));
+    exit;
+}
+
+/* ---------------------------------------------------------------- pages */
+
+function swpa_admin_events_page(): void {
+    if (!current_user_can(SWPA_CAP)) {
+        wp_die('Keine Berechtigung.', 403);
+    }
+    wp_enqueue_style('swpa-admin-event', SWPA_URL . 'assets/admin_event.css', [], SWPA_VERSION);
+    wp_enqueue_script('swpa-admin-event', SWPA_URL . 'assets/admin_event.js', [], SWPA_VERSION, true);
+    echo '<div class="wrap swpa-ev">';
+    $msg = sanitize_key($_GET['msg'] ?? '');
+    if (isset(SWPA_EVENT_MSGS[$msg])) {
+        [$type, $text] = SWPA_EVENT_MSGS[$msg];
+        echo '<div class="notice notice-' . $type . ' is-dismissible"><p>' . esc_html($text) . '</p></div>';
+    }
+    $edit = (int) ($_GET['edit'] ?? 0);
+    $cfg = $edit ? swpa_event_cfg($edit) : null;
+    if ($cfg) {
+        swpa_admin_event_form($cfg);
+    } else {
+        swpa_admin_event_list();
+    }
+    echo '</div>';
+}
+
+function swpa_admin_event_list(): void {
+    $act = fn($a, $args = []) => wp_nonce_url(add_query_arg(['action' => $a] + $args, admin_url('admin-post.php')), $a);
+    echo '<h1 class="wp-heading-inline">Events</h1> <a class="page-title-action" href="' . esc_url($act('swpa_event_new')) . '">Neues Event</a>';
+    if (!swpa_event_by_slug('tds-2027')) {
+        echo ' <a class="page-title-action" href="' . esc_url($act('swpa_event_seed')) . '">TdS 2027 anlegen</a>';
+    }
+    echo '<hr class="wp-header-end">';
+    $events = swpa_event_list();
+    if (!$events) {
+        echo '<p>Noch keine Events. Lege eins an – die Vorlage enthält schon Tage, Turniere, Buffet, Leihwaffe, Fragen und Zustimmungen wie beim TdS.</p>';
+        return;
+    }
+    $states = ['open' => ['Anmeldung offen', 'open'], 'before' => ['wartet auf Start', 'before'],
+               'after' => ['geschlossen', 'after'], 'inactive' => ['inaktiv', 'inactive']];
+    echo '<table class="widefat striped swpa-ev-list"><thead><tr><th>Event</th><th>Shortcode für die Seite</th><th>Anmeldezeitraum</th><th>Status</th><th>Anmeldungen</th><th></th></tr></thead><tbody>';
+    foreach ($events as $e) {
+        [$label, $cls] = $states[swpa_event_state($e)];
+        $n = 0;
+        foreach (swpa_reg_ids($e['id']) as $rid) {
+            $n += get_post_meta($rid, '_swpa_status', true) === 'cancelled' ? 0 : 1;
+        }
+        $fmt = fn($s) => $s ? wp_date('d.m.Y H:i', swpa_local_ts($s)) : '–';
+        $slug = $e['slug'] !== '' ? $e['slug'] : '(kein Kurzname)';
+        echo '<tr><td><strong><a href="' . esc_url(swpa_admin_events_url(['edit' => $e['id']])) . '">' . esc_html($e['title_de']) . '</a></strong><br><code>' . esc_html($slug) . '</code></td>'
+            . '<td><input type="text" readonly class="swpa-copy" value="' . esc_attr('[swp_anmeldung event="' . $e['slug'] . '" lang="de"]') . '">'
+            . '<input type="text" readonly class="swpa-copy" value="' . esc_attr('[swp_anmeldung event="' . $e['slug'] . '" lang="en"]') . '"></td>'
+            . '<td>' . esc_html($fmt($e['open']) . ' – ' . $fmt($e['close'])) . '</td>'
+            . '<td><span class="swpa-state swpa-state-' . $cls . '">' . esc_html($label) . '</span></td>'
+            . '<td><a href="' . esc_url(admin_url('admin.php?page=swpa&event=' . $e['id'])) . '">' . $n . '</a></td>'
+            . '<td><a class="button" href="' . esc_url(swpa_admin_events_url(['edit' => $e['id']])) . '">Bearbeiten</a> '
+            . '<a class="button" href="' . esc_url($act('swpa_event_dup', ['id' => $e['id']])) . '">Duplizieren</a></td></tr>';
+    }
+    echo '</tbody></table><p class="description">Den Shortcode in die Event-Seite einfügen (Block „Shortcode“). Klick in das Feld markiert den Text zum Kopieren.</p>';
+}
+
+/** Repeatable table: $cols = [[label, renderer(row, name-prefix)]], rows + a <template> with __i__ as index. */
+function swpa_admin_repeater(string $id, string $title, array $cols, array $rows, array $blank, string $help = '', ?callable $count = null): void {
+    echo '<h2>' . esc_html($title) . '</h2>';
+    if ($help !== '') {
+        echo '<p class="description">' . wp_kses_post($help) . '</p>';
+    }
+    echo '<table class="widefat swpa-rep" id="swpa-rep-' . esc_attr($id) . '"><thead><tr>';
+    foreach ($cols as [$label]) {
+        echo '<th>' . esc_html($label) . '</th>';
+    }
+    echo '<th class="swpa-rep-act"></th></tr></thead><tbody>';
+    $render = function (array $row, string $i) use ($cols, $id, $count) {
+        $n = $count ? (int) $count($row) : 0;
+        $h = '<tr data-count="' . $n . '">';
+        foreach ($cols as [, $fn]) {
+            $h .= '<td>' . $fn($row, "cfg[$id][$i]") . '</td>';
+        }
+        $h .= '<td class="swpa-rep-act">' . ($n ? '<span class="swpa-used" title="So oft schon gebucht/gewählt">' . $n . '×</span>' : '')
+            . '<button type="button" class="button-link swpa-up" title="nach oben">▲</button>'
+            . '<button type="button" class="button-link swpa-down" title="nach unten">▼</button>'
+            . '<button type="button" class="button-link swpa-del" title="Zeile entfernen">✕</button></td></tr>';
+        return $h;
+    };
+    foreach (array_values($rows) as $i => $row) {
+        echo $render($row, (string) $i);
+    }
+    echo '</tbody></table><template id="swpa-tpl-' . esc_attr($id) . '">' . $render($blank, '__i__') . '</template>'
+        . '<p><button type="button" class="button swpa-add" data-rep="' . esc_attr($id) . '">+ Zeile hinzufügen</button></p>';
+}
+
+function swpa_admin_event_form(array $cfg): void {
+    $id = $cfg['id'];
+    $usage = swpa_admin_event_usage($id);
+    $v = fn($k) => esc_attr((string) ($cfg[$k] ?? ''));
+    $in = fn($name, $val, $extra = '') => '<input type="text" name="' . esc_attr($name) . '" value="' . esc_attr((string) $val) . '" ' . $extra . '>';
+    $hid = fn($row, $p) => '<input type="hidden" name="' . $p . '[key]" value="' . esc_attr($row['key'] ?? '') . '">';
+    $chk = fn($name, $on) => '<input type="checkbox" name="' . esc_attr($name) . '" value="1"' . checked(!empty($on), true, false) . '>';
+
+    echo '<h1>Event bearbeiten: ' . esc_html($cfg['title_de']) . '</h1>';
+    echo '<p><a href="' . esc_url(swpa_admin_events_url()) . '">← alle Events</a>';
+    if ($usage['total']) {
+        echo ' · <strong>' . (int) $usage['total'] . ' aktive Anmeldungen</strong> – beim Löschen von Positionen oder Antworten bitte vorsichtig sein (Zahlen in den Tabellen = so oft schon gebucht).';
+    }
+    echo '</p>';
+    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="swpa-ev-form" data-used="' . (int) $usage['total'] . '">';
+    wp_nonce_field('swpa_event_save');
+    echo '<input type="hidden" name="action" value="swpa_event_save"><input type="hidden" name="event_id" value="' . (int) $id . '">';
+
+    // general
+    echo '<h2>Allgemein</h2><table class="form-table"><tbody>'
+        . '<tr><th>Kurzname (für den Shortcode)</th><td><input type="text" name="cfg[slug]" value="' . $v('slug') . '" pattern="[a-z0-9-]+" required>'
+        . '<p class="description">Nur Kleinbuchstaben, Ziffern und Bindestriche, z.B. <code>tds-2027</code>. Shortcode: <code>[swp_anmeldung event="' . esc_html($cfg['slug']) . '" lang="de"]</code> bzw. <code>lang="en"</code>.</p></td></tr>'
+        . '<tr><th>Titel Deutsch / Englisch</th><td>' . $in('cfg[title_de]', $cfg['title_de'], 'class="regular-text" required') . ' ' . $in('cfg[title_en]', $cfg['title_en'], 'class="regular-text"') . '</td></tr>'
+        . '<tr><th>Anmeldung aktiv</th><td><label>' . $chk('cfg[active]', $cfg['active']) . ' Formular ist (im Anmeldezeitraum) für alle sichtbar</label>'
+        . '<p class="description">Inaktiv sehen nur Admins das Formular (Vorschau, Testanmeldungen möglich).</p></td></tr>'
+        . '<tr><th>Anmeldezeitraum</th><td>von <input type="datetime-local" name="cfg[open]" value="' . $v('open') . '"> bis <input type="datetime-local" name="cfg[close]" value="' . $v('close') . '">'
+        . '<p class="description">Zeitzone der Website (' . esc_html(wp_timezone_string()) . '). Leer = ohne Grenze.</p></td></tr>'
+        . '<tr><th>Ticketpreise nach Tagen</th><td><input type="text" name="cfg[day_prices]" value="' . esc_attr(implode('; ', array_map(fn($p) => rtrim(rtrim(number_format((float) $p, 2, ',', ''), '0'), ','), $cfg['day_prices'] ?? []))) . '" placeholder="40; 60">'
+        . '<p class="description">Preis für 1 Tag; 2 Tage; … mit Turnier- und/oder Workshopteilnahme, getrennt durch Semikolon (z.B. <code>40; 60</code>). Leer = es zählen nur die Preise der einzelnen Positionen. Buffet und Leihwaffen kommen immer extra dazu.</p></td></tr>'
+        . '<tr><th>Zahlungsarten</th><td>';
+    foreach (SWPA_PAYMENTS as $k => [$de]) {
+        echo '<label style="margin-right:1.5em"><input type="checkbox" name="cfg[payments][]" value="' . esc_attr($k) . '"' . checked(in_array($k, $cfg['payments'], true), true, false) . '> ' . esc_html($de) . '</label>';
+    }
+    echo '</td></tr>'
+        . '<tr><th>Zahlungsfrist (Tage)</th><td><input type="number" min="0" max="90" name="cfg[pay_days]" value="' . (int) $cfg['pay_days'] . '" class="small-text"></td></tr>'
+        . '<tr><th>Link Datenschutzerklärung</th><td><input type="url" name="cfg[privacy_url]" value="' . esc_attr($cfg['privacy_url']) . '" class="large-text"></td></tr>'
+        . '<tr><th>Infotext über dem Formular</th><td><div class="swpa-two"><label>Deutsch<textarea name="cfg[info_de]" rows="4">' . esc_textarea($cfg['info_de']) . '</textarea></label>'
+        . '<label>Englisch<textarea name="cfg[info_en]" rows="4">' . esc_textarea($cfg['info_en']) . '</textarea></label></div></td></tr>'
+        . '</tbody></table>';
+
+    // days
+    swpa_admin_repeater('days', 'Tage', [
+        ['Deutsch', fn($r, $p) => $hid($r, $p) . $in("{$p}[de]", $r['de'] ?? '', 'placeholder="z.B. Samstag, 6. Februar"')],
+        ['Englisch', fn($r, $p) => $in("{$p}[en]", $r['en'] ?? '', 'placeholder="e.g. Saturday, 6 February"')],
+    ], $cfg['days'], ['key' => '', 'de' => '', 'en' => ''],
+        'Neue Tage sind bei den Positionen erst nach dem Speichern auswählbar.',
+        function ($r) use ($cfg, $usage) {
+            $n = 0;
+            foreach ($cfg['items'] as $it) {
+                $n += $it['day'] === ($r['key'] ?? '') ? ($usage['items'][$it['key']] ?? 0) : 0;
+            }
+            return $n;
+        });
+
+    // items
+    $groupSel = function ($r, $p) {
+        $h = '<select name="' . $p . '[group]">';
+        foreach (SWPA_GROUPS as $k => [$de]) {
+            $h .= '<option value="' . esc_attr($k) . '"' . selected($r['group'] ?? 'tournament', $k, false) . '>' . esc_html($de) . '</option>';
+        }
+        return $h . '</select>';
+    };
+    $daySel = function ($r, $p) use ($cfg) {
+        $h = '<select name="' . $p . '[day]"><option value="">(kein Tag)</option>';
+        foreach ($cfg['days'] as $d) {
+            $h .= '<option value="' . esc_attr($d['key']) . '"' . selected($r['day'] ?? '', $d['key'], false) . '>' . esc_html($d['de']) . '</option>';
+        }
+        return $h . '</select>';
+    };
+    swpa_admin_repeater('items', 'Positionen (Turniere, Workshops, Buffet, Leihwaffen, Besucher)', [
+        ['Art', fn($r, $p) => $hid($r, $p) . $groupSel($r, $p)],
+        ['Tag', $daySel],
+        ['Deutsch', fn($r, $p) => $in("{$p}[de]", $r['de'] ?? '')],
+        ['Englisch', fn($r, $p) => $in("{$p}[en]", $r['en'] ?? '')],
+        ['Preis €', fn($r, $p) => '<input type="text" inputmode="decimal" class="swpa-num" name="' . $p . '[price]" value="' . esc_attr(str_replace('.', ',', (string) ($r['price'] ?? 0))) . '">'],
+        ['Plätze', fn($r, $p) => '<input type="number" min="0" class="swpa-num" name="' . $p . '[cap]" value="' . (int) ($r['cap'] ?? 0) . '" title="0 = unbegrenzt">'],
+        ['Damen+', fn($r, $p) => $chk("{$p}[women]", $r['women'] ?? false)],
+    ], $cfg['items'], ['key' => '', 'group' => 'tournament', 'day' => '', 'de' => '', 'en' => '', 'price' => 0, 'cap' => 0, 'women' => false],
+        'Turniere und Workshops mit Preis 0 sind im Tagesticket enthalten. Plätze 0 = unbegrenzt. Leihwaffen gibt es nur zusammen mit einem Turnier am selben Tag. Zeilen ohne deutschen Text werden beim Speichern entfernt.',
+        fn($r) => $usage['items'][$r['key'] ?? ''] ?? 0);
+
+    // DDHF
+    echo '<h2>DDHF-Ranglisten-Kategorie</h2><table class="form-table"><tbody>'
+        . '<tr><th>Bezeichnung DE / EN</th><td>' . $in('cfg[ddhf_label_de]', $cfg['ddhf_label_de'] ?? '', 'class="regular-text"') . ' ' . $in('cfg[ddhf_label_en]', $cfg['ddhf_label_en'] ?? '', 'class="regular-text"') . '</td></tr>'
+        . '<tr><th>Erklärung</th><td><div class="swpa-two"><label>Deutsch<textarea name="cfg[ddhf_help_de]" rows="3">' . esc_textarea($cfg['ddhf_help_de'] ?? '') . '</textarea></label>'
+        . '<label>Englisch<textarea name="cfg[ddhf_help_en]" rows="3">' . esc_textarea($cfg['ddhf_help_en'] ?? '') . '</textarea></label></div></td></tr></tbody></table>';
+    swpa_admin_repeater('ddhf', 'Auswahlmöglichkeiten', [
+        ['Deutsch', fn($r, $p) => $hid($r, $p) . $in("{$p}[de]", $r['de'] ?? '', 'class="large-text"')],
+        ['Englisch', fn($r, $p) => $in("{$p}[en]", $r['en'] ?? '', 'class="large-text"')],
+    ], $cfg['ddhf'], ['key' => '', 'de' => '', 'en' => ''], 'Keine Zeile = das Feld erscheint nicht im Formular.',
+        fn($r) => $usage['ddhf'][$r['key'] ?? ''] ?? 0);
+
+    // questions
+    $optText = fn($q) => implode("\n", array_map(fn($o) => $o['de'] . ($o['en'] !== '' ? ' | ' . $o['en'] : ''), $q['options'] ?? []));
+    $optUse = function ($q) use ($usage) {
+        $parts = [];
+        foreach ($q['options'] ?? [] as $o) {
+            $n = $usage['options'][$q['key'] ?? ''][$o['key']] ?? 0;
+            if ($n) {
+                $parts[] = esc_html($o['de']) . ': ' . $n;
+            }
+        }
+        return $parts ? '<small class="swpa-optuse">Bisher: ' . implode(', ', $parts) . '</small>' : '';
+    };
+    swpa_admin_repeater('questions', 'Weitere Fragen (Auswahl, z.B. Gemeinschaftsabend, Kampfrichten)', [
+        ['Frage DE / EN', fn($r, $p) => $hid($r, $p) . $in("{$p}[de]", $r['de'] ?? '', 'class="large-text" placeholder="Deutsch"') . $in("{$p}[en]", $r['en'] ?? '', 'class="large-text" placeholder="Englisch"')],
+        ['Hinweis DE / EN', fn($r, $p) => '<textarea name="' . $p . '[help_de]" rows="2" placeholder="Deutsch">' . esc_textarea($r['help_de'] ?? '') . '</textarea>'
+            . '<textarea name="' . $p . '[help_en]" rows="2" placeholder="Englisch">' . esc_textarea($r['help_en'] ?? '') . '</textarea>'],
+        ['Antworten (je Zeile: Deutsch | Englisch)', fn($r, $p) => '<textarea name="' . $p . '[options]" rows="4" class="swpa-opts" placeholder="Ja | Yes&#10;Nein | No">' . esc_textarea($optText($r)) . '</textarea>' . $optUse($r)],
+        ['Pflicht', fn($r, $p) => $chk("{$p}[required]", $r['required'] ?? true)],
+    ], $cfg['questions'] ?? [], ['key' => '', 'de' => '', 'en' => '', 'help_de' => '', 'help_en' => '', 'options' => [], 'required' => true],
+        'Antworttexte darfst du ändern oder umsortieren – bereits gegebene Antworten bleiben zugeordnet. Eine gelöschte Antwortzeile fällt aus der Auswertung.',
+        fn($r) => array_sum($usage['options'][$r['key'] ?? ''] ?? []));
+
+    // consents
+    swpa_admin_repeater('consents', 'Zustimmungen', [
+        ['Art', fn($r, $p) => $hid($r, $p) . '<select name="' . $p . '[type]"><option value="check"' . selected($r['type'] ?? 'check', 'check', false) . '>Häkchen</option>'
+            . '<option value="yesno"' . selected($r['type'] ?? 'check', 'yesno', false) . '>Ja/Nein wählen</option></select>'],
+        ['Pflicht', fn($r, $p) => $chk("{$p}[required]", $r['required'] ?? false)],
+        ['Text DE / EN', fn($r, $p) => '<textarea name="' . $p . '[de]" rows="3" placeholder="Deutsch">' . esc_textarea($r['de'] ?? '') . '</textarea>'
+            . '<textarea name="' . $p . '[en]" rows="3" placeholder="Englisch">' . esc_textarea($r['en'] ?? '') . '</textarea>'],
+        ['Link zum Dokument', fn($r, $p) => '<input type="url" name="' . $p . '[url]" value="' . esc_attr($r['url'] ?? '') . '" placeholder="https://…">'],
+    ], $cfg['consents'], ['key' => '', 'type' => 'check', 'required' => false, 'de' => '', 'en' => '', 'url' => ''],
+        '„Häkchen“ + Pflicht = muss angehakt werden; ohne Pflicht = freiwillig. „Ja/Nein wählen“ = man muss sich aktiv entscheiden (z.B. Fotos). Beim Datenschutz wird zusätzlich der Link zur Datenschutzerklärung angezeigt.');
+
+    echo '<p class="submit"><button type="submit" class="button button-primary button-large">Event speichern</button></p></form>';
+}

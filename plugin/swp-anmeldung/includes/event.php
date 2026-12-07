@@ -1,0 +1,331 @@
+<?php
+/* Events: post type swpa_event, configuration in post meta _swpa_cfg (array). */
+
+defined('ABSPATH') || exit;
+
+add_action('init', 'swpa_register_types');
+
+function swpa_register_types(): void {
+    $common = ['public' => false, 'show_ui' => false, 'show_in_rest' => false, 'rewrite' => false,
+               'query_var' => false, 'exclude_from_search' => true, 'supports' => ['title']];
+    register_post_type('swpa_event', $common + ['label' => 'Events']);
+    register_post_type('swpa_reg', $common + ['label' => 'Anmeldungen']);
+}
+
+/** Template for a new event (structure of a TdS weekend, texts from the 2026 form). Prices are placeholders. */
+function swpa_event_template(): array {
+    $sa = swpa_key();
+    $so = swpa_key();
+    $it = fn($group, $day, $de, $en, $price, $cap = 0, $women = false) =>
+        ['key' => swpa_key(), 'group' => $group, 'day' => $day, 'de' => $de, 'en' => $en, 'price' => $price, 'cap' => $cap, 'women' => $women];
+    $opt = fn(...$o) => array_map(fn($x) => ['key' => swpa_key(), 'de' => $x[0], 'en' => $x[1]], $o);
+    return [
+        'slug'     => '',
+        'title_de' => '', 'title_en' => '',
+        'open'     => '', 'close' => '',
+        'active'   => false,
+        'info_de'  => '', 'info_en' => '',
+        'days'     => [['key' => $sa, 'de' => 'Samstag', 'en' => 'Saturday'], ['key' => $so, 'de' => 'Sonntag', 'en' => 'Sunday']],
+        // ticket price by number of participation days (tournament and/or workshop): [1 day, 2 days, ...]; empty = item prices only
+        'day_prices' => [40, 60],
+        'items'    => [
+            $it('tournament', $sa, 'Seitschwert Offen', 'Sidesword Open', 0),
+            $it('tournament', $sa, 'Seitschwert Damen+', 'Sidesword Women+', 0, 0, true),
+            $it('tournament', $so, 'Rapier Offen', 'Rapier Open', 0),
+            $it('tournament', $so, 'Rapier Damen+', 'Rapier Women+', 0, 0, true),
+            $it('workshop', $sa, 'Workshop Samstag', 'Workshop Saturday', 0),
+            $it('workshop', $so, 'Workshop Sonntag', 'Workshop Sunday', 0),
+            $it('buffet', $sa, 'Mittagsbuffet Samstag', 'Lunch buffet Saturday', 15),
+            $it('buffet', $so, 'Mittagsbuffet Sonntag', 'Lunch buffet Sunday', 15),
+            $it('rental', $sa, 'Leih-Stahlseitschwert (Abnutzungsgebühr, nur fürs Turnier)', 'Loaner steel sidesword (wear fee, tournament only)', 20),
+            $it('other', $sa, 'Besucher/in Samstag (ohne Turnier/Workshop)', 'Spectator Saturday (no tournament/workshop)', 0),
+            $it('other', $so, 'Besucher/in Sonntag (ohne Turnier/Workshop)', 'Spectator Sunday (no tournament/workshop)', 0),
+        ],
+        'ddhf_label_de' => 'DDHF-Ranglisten-Kategorie',
+        'ddhf_label_en' => 'DDHF ranking category',
+        'ddhf_help_de' => 'Laut DDHF-Regeln wählst du, in welcher Kategorie du in der Rangliste gezählt wirst; das gilt ab dem ersten Turnier für die ganze Saison. Die Wahl schränkt nicht ein, in welchen Kategorien du startest. Ergebnisse kommen nur in die DDHF-Rangliste, wenn dein Verein im DDHF ist.',
+        'ddhf_help_en' => 'Under DDHF rules you choose the category you are ranked in; it applies from your first tournament for the whole season. It does not limit the categories you compete in. Results only enter the DDHF ranking if your club is a DDHF member.',
+        'ddhf'     => $opt(['DDHF-Rangliste Seitschwert Offen & Rapier Offen', 'DDHF ranking Sidesword Open & Rapier Open'],
+                           ['DDHF-Rangliste Seitschwert Damen+ & Rapier Damen+', 'DDHF ranking Sidesword Women+ & Rapier Women+'],
+                           ['Teilnahme ohne DDHF-Rangliste', 'Participation without DDHF ranking']),
+        'questions' => [
+            ['key' => swpa_key(), 'required' => true, 'de' => 'Teilnahme am Gemeinschaftsabend am Samstag', 'en' => 'Joining the joint dinner on Saturday',
+             'help_de' => 'Abhängig von Interesse und Verfügbarkeit von Locations.', 'help_en' => 'Depending on interest and location availability.',
+             'options' => $opt(['Ja', 'Yes'], ['Vielleicht', 'Maybe'], ['Nein', 'No'])],
+            ['key' => swpa_key(), 'required' => true, 'de' => 'Würdest du Kampfrichten? (mit finanzieller Belohnung)', 'en' => 'Would you act as a judge? (paid)',
+             'help_de' => 'Mit einer vom DDHF anerkannten KaRi-Lizenz wirst du entsprechend eingeteilt, ohne Lizenz je nach Erfahrung als Seiten- oder Punktrichter*in. Wir melden uns mit Details.',
+             'help_en' => 'With a judging licence recognised by the DDHF you are assigned accordingly; without one, as side or point judge depending on experience. We will contact you with details.',
+             'options' => $opt(['Ja, mit KaRi-Lizenz', 'Yes, with judging licence'], ['Ja, ohne Lizenz', 'Yes, without licence'], ['Nein', 'No'])],
+        ],
+        // type 'check' = checkbox (required or optional), 'yesno' = must actively choose yes or no
+        'consents' => [
+            ['key' => 'ddhf', 'type' => 'check', 'required' => false, 'url' => '',
+             'de' => 'Ich stimme zu, dass meine Turnierergebnisse an den DDHF übermittelt und in der DDHF-Rangliste gelistet werden (nur wenn mein Verein im DDHF ist).',
+             'en' => 'I agree that my tournament results are submitted to the DDHF and listed in the DDHF ranking (only if my club is a DDHF member).'],
+            ['key' => 'hemaratings', 'type' => 'check', 'required' => false, 'url' => '',
+             'de' => 'Ich stimme zu, dass meine Turnierergebnisse an HEMA Ratings übermittelt und dort veröffentlicht werden.',
+             'en' => 'I agree that my tournament results are submitted to and published by HEMA Ratings.'],
+            ['key' => 'liga', 'type' => 'check', 'required' => false, 'url' => '',
+             'de' => 'Ich stimme zu, dass meine Ergebnisse (Seitschwert/Rapier Offen und Damen+) an die TdS-Liga übermittelt und dort veröffentlicht werden.',
+             'en' => 'I agree that my results (sidesword/rapier Open and Women+) are submitted to and published by the TdS league.'],
+            ['key' => 'coc', 'type' => 'check', 'required' => true, 'url' => '',
+             'de' => 'Ich habe den Code of Conduct gelesen und verstanden und halte ihn während der gesamten Veranstaltung ein. Diskriminierendes, belästigendes oder respektloses Verhalten kann zum sofortigen Ausschluss ohne Rückerstattung führen.',
+             'en' => 'I have read and understood the Code of Conduct and will follow it at all times during the event. Discriminatory, harassing or disrespectful behaviour may lead to immediate exclusion without refund.'],
+            ['key' => 'photos', 'type' => 'yesno', 'required' => true, 'url' => '',
+             'de' => 'Foto- und Videoeinwilligung: Während der Veranstaltung können Fotos und Videos gemacht werden, die Schildwache Potsdam e.V. für Presse- und Öffentlichkeitsarbeit (Website, Drucksachen, soziale Medien) verwenden darf. Die Einwilligung kann ich jederzeit schriftlich widerrufen.',
+             'en' => 'Photo and video consent: photos and videos may be taken during the event and used by Schildwache Potsdam e.V. for press and public relations (website, print, social media). I can withdraw my consent in writing at any time.'],
+            ['key' => 'storno', 'type' => 'check', 'required' => true, 'url' => '',
+             'de' => 'Ich akzeptiere die Stornobedingungen: volle Rückerstattung bis 2 Wochen vor der Veranstaltung, danach keine Rückerstattung.',
+             'en' => 'I accept the cancellation terms: full refund up to 2 weeks before the event, no refund afterwards.'],
+            ['key' => 'privacy', 'type' => 'check', 'required' => true, 'url' => '',
+             'de' => 'Ich stimme zu, dass meine Daten für die Veranstaltungsplanung verwendet werden und ich per E-Mail über Updates informiert werde (kein Spam, versprochen).',
+             'en' => 'I agree that my data is used for planning the event and that I am contacted by e-mail about updates (no spam, we promise).'],
+        ],
+        'payments' => ['transfer', 'cash'],
+        'pay_days' => 14,
+        'privacy_url' => '',
+    ];
+}
+
+function swpa_event_cfg(int $id): ?array {
+    $p = get_post($id);
+    if (!$p || $p->post_type !== 'swpa_event') {
+        return null;
+    }
+    $cfg = get_post_meta($id, '_swpa_cfg', true);
+    $cfg = is_array($cfg) ? $cfg : swpa_event_template();
+    $cfg['id'] = $id;
+    $cfg['title_de'] = $cfg['title_de'] ?: $p->post_title;
+    return $cfg;
+}
+
+function swpa_event_by_slug(string $slug): ?array {
+    $ids = get_posts(['post_type' => 'swpa_event', 'post_status' => 'any', 'numberposts' => 1, 'fields' => 'ids',
+                      'meta_key' => '_swpa_slug', 'meta_value' => sanitize_title($slug)]);
+    return $ids ? swpa_event_cfg((int) $ids[0]) : null;
+}
+
+function swpa_event_list(): array {
+    $ids = get_posts(['post_type' => 'swpa_event', 'post_status' => 'any', 'numberposts' => -1, 'fields' => 'ids',
+                      'orderby' => 'date', 'order' => 'DESC']);
+    return array_values(array_filter(array_map('swpa_event_cfg', $ids)));
+}
+
+/** 'open', 'before', 'after' or 'inactive'. */
+function swpa_event_state(array $cfg): string {
+    if (empty($cfg['active'])) {
+        return 'inactive';
+    }
+    $now = time();
+    $o = swpa_local_ts((string) $cfg['open']);
+    $c = swpa_local_ts((string) $cfg['close']);
+    if ($o && $now < $o) {
+        return 'before';
+    }
+    if ($c && $now > $c) {
+        return 'after';
+    }
+    return 'open';
+}
+
+function swpa_item(array $cfg, string $key): ?array {
+    foreach ($cfg['items'] as $it) {
+        if ($it['key'] === $key) {
+            return $it;
+        }
+    }
+    return null;
+}
+
+function swpa_day(array $cfg, string $key): ?array {
+    foreach ($cfg['days'] as $d) {
+        if ($d['key'] === $key) {
+            return $d;
+        }
+    }
+    return null;
+}
+
+/** Clean an event configuration coming from the backend form. */
+function swpa_event_sanitize(array $raw, array $old): array {
+    $txt = fn($v) => sanitize_text_field(wp_unslash((string) $v));
+    $area = fn($v) => wp_kses_post(wp_unslash((string) $v));
+    $key = fn($v) => preg_match('/^[a-z0-9]{2,16}$/', (string) $v) ? (string) $v : swpa_key();
+    $cfg = [
+        'slug'     => sanitize_title(wp_unslash((string) ($raw['slug'] ?? ''))),
+        'title_de' => $txt($raw['title_de'] ?? ''), 'title_en' => $txt($raw['title_en'] ?? ''),
+        'open'     => preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d$/', (string) ($raw['open'] ?? '')) ? $raw['open'] : '',
+        'close'    => preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d$/', (string) ($raw['close'] ?? '')) ? $raw['close'] : '',
+        'active'   => !empty($raw['active']),
+        'info_de'  => $area($raw['info_de'] ?? ''), 'info_en' => $area($raw['info_en'] ?? ''),
+        'pay_days' => max(0, min(90, (int) ($raw['pay_days'] ?? 14))),
+        'privacy_url' => esc_url_raw(wp_unslash((string) ($raw['privacy_url'] ?? ''))),
+        'payments' => array_values(array_intersect(array_keys(SWPA_PAYMENTS), (array) ($raw['payments'] ?? []))),
+        'days' => [], 'items' => [], 'ddhf' => [], 'consents' => [], 'questions' => [],
+        'day_prices' => array_values(array_map(fn($v) => round(max(0, (float) str_replace(',', '.', trim($v))), 2),
+            array_filter(explode(';', (string) ($raw['day_prices'] ?? '')), fn($v) => trim($v) !== ''))),
+        'ddhf_label_de' => $txt($raw['ddhf_label_de'] ?? ''), 'ddhf_label_en' => $txt($raw['ddhf_label_en'] ?? ''),
+        'ddhf_help_de' => sanitize_textarea_field(wp_unslash((string) ($raw['ddhf_help_de'] ?? ''))),
+        'ddhf_help_en' => sanitize_textarea_field(wp_unslash((string) ($raw['ddhf_help_en'] ?? ''))),
+    ];
+    foreach ((array) ($raw['days'] ?? []) as $d) {
+        if (trim((string) ($d['de'] ?? '')) !== '') {
+            $cfg['days'][] = ['key' => $key($d['key'] ?? ''), 'de' => $txt($d['de']), 'en' => $txt($d['en'] ?? '')];
+        }
+    }
+    $days = array_column($cfg['days'], 'key');
+    foreach ((array) ($raw['items'] ?? []) as $it) {
+        if (trim((string) ($it['de'] ?? '')) === '') {
+            continue;
+        }
+        $cfg['items'][] = [
+            'key'   => $key($it['key'] ?? ''),
+            'group' => isset(SWPA_GROUPS[$it['group'] ?? '']) ? $it['group'] : 'other',
+            'day'   => in_array($it['day'] ?? '', $days, true) ? $it['day'] : '',
+            'de'    => $txt($it['de']), 'en' => $txt($it['en'] ?? ''),
+            'price' => round(max(0, (float) str_replace(',', '.', (string) ($it['price'] ?? 0))), 2),
+            'cap'   => max(0, (int) ($it['cap'] ?? 0)),
+            'women' => !empty($it['women']),
+        ];
+    }
+    foreach ((array) ($raw['ddhf'] ?? []) as $d) {
+        if (trim((string) ($d['de'] ?? '')) !== '') {
+            $cfg['ddhf'][] = ['key' => $key($d['key'] ?? ''), 'de' => $txt($d['de']), 'en' => $txt($d['en'] ?? '')];
+        }
+    }
+    foreach ((array) ($raw['consents'] ?? []) as $c) {
+        if (trim((string) ($c['de'] ?? '')) !== '') {
+            $cfg['consents'][] = ['key' => $key($c['key'] ?? ''), 'required' => !empty($c['required']),
+                                  'type' => ($c['type'] ?? '') === 'yesno' ? 'yesno' : 'check',
+                                  'url' => esc_url_raw(wp_unslash((string) ($c['url'] ?? ''))),
+                                  'de' => sanitize_textarea_field(wp_unslash((string) $c['de'])),
+                                  'en' => sanitize_textarea_field(wp_unslash((string) ($c['en'] ?? '')))];
+        }
+    }
+    foreach ((array) ($raw['questions'] ?? []) as $q) {
+        if (trim((string) ($q['de'] ?? '')) === '') {
+            continue;
+        }
+        $qkey = $key($q['key'] ?? '');
+        $opts = swpa_options_from_lines((string) ($q['options'] ?? ''), swpa_question_options($old, $qkey));
+        $cfg['questions'][] = ['key' => $qkey, 'required' => !empty($q['required']),
+            'de' => $txt($q['de']), 'en' => $txt($q['en'] ?? ''),
+            'help_de' => sanitize_textarea_field(wp_unslash((string) ($q['help_de'] ?? ''))),
+            'help_en' => sanitize_textarea_field(wp_unslash((string) ($q['help_en'] ?? ''))), 'options' => $opts];
+    }
+    if (!$cfg['payments']) {
+        $cfg['payments'] = ['transfer'];
+    }
+    return $cfg;
+}
+
+/** Options of a question in an (old) configuration. */
+function swpa_question_options(array $cfg, string $qkey): array {
+    foreach ($cfg['questions'] ?? [] as $q) {
+        if ($q['key'] === $qkey) {
+            return $q['options'];
+        }
+    }
+    return [];
+}
+
+/**
+ * Parse option lines "Deutsch|English" and keep existing keys so stored answers keep matching:
+ * 1. same German text as an old option -> its key (also after reordering),
+ * 2. remaining lines take the keys of the remaining old options in order (= renamed),
+ * 3. otherwise a new key. Deleting a line and adding a new one in the same save reuses the key - acceptable.
+ */
+function swpa_options_from_lines(string $text, array $oldOpts): array {
+    $lines = [];
+    foreach (preg_split('/\R/', wp_unslash($text)) as $line) {
+        [$de, $en] = array_map('trim', explode('|', $line . '|'));
+        if ($de !== '') {
+            $lines[] = [sanitize_text_field($de), sanitize_text_field($en)];
+        }
+    }
+    // pass 1: same German text -> same key (also after reordering)
+    $keys = [];
+    $used = [];
+    foreach ($lines as $i => [$de]) {
+        foreach ($oldOpts as $o) {
+            if ($o['de'] === $de && !isset($used[$o['key']])) {
+                $keys[$i] = $o['key'];
+                $used[$o['key']] = true;
+                break;
+            }
+        }
+    }
+    // pass 2: remaining lines take the remaining old keys in order (= renamed answers), the rest gets new keys
+    $free = array_values(array_filter(array_column($oldOpts, 'key'), fn($k) => !isset($used[$k])));
+    $out = [];
+    foreach ($lines as $i => [$de, $en]) {
+        $out[] = ['key' => $keys[$i] ?? (array_shift($free) ?? swpa_key()), 'de' => $de, 'en' => $en];
+    }
+    return $out;
+}
+
+/** Create the Torneo di Spada 2027 event (inactive) if it does not exist yet. Returns its post id. */
+function swpa_event_seed_tds2027(): int {
+    $have = swpa_event_by_slug('tds-2027');
+    if ($have) {
+        return (int) $have['id'];
+    }
+    $cfg = swpa_event_template();
+    $cfg['slug'] = 'tds-2027';
+    $cfg['title_de'] = 'Torneo di Spada 2027';
+    $cfg['title_en'] = 'Torneo di Spada 2027';
+    $cfg['open'] = '2026-12-13T20:00';
+    $cfg['close'] = '2027-02-05T23:59';
+    $cfg['active'] = false;
+    $cfg['days'][0]['de'] = 'Samstag, 6. Februar';
+    $cfg['days'][0]['en'] = 'Saturday, 6 February';
+    $cfg['days'][1]['de'] = 'Sonntag, 7. Februar';
+    $cfg['days'][1]['en'] = 'Sunday, 7 February';
+    $cfg['privacy_url'] = 'https://schildwache-potsdam.de/datenschutzerklaerung/';
+    return swpa_event_store(0, $cfg);
+}
+
+/** Insert/update the event post (title, _swpa_cfg, _swpa_slug). Returns the post id (0 on error). */
+function swpa_event_store(int $id, array $cfg): int {
+    unset($cfg['id']);
+    $title = $cfg['title_de'] !== '' ? $cfg['title_de'] : ($cfg['slug'] ?: 'Event');
+    if ($id) {
+        wp_update_post(['ID' => $id, 'post_title' => $title]);
+    } else {
+        $id = wp_insert_post(['post_type' => 'swpa_event', 'post_status' => 'publish', 'post_title' => $title]);
+        if (is_wp_error($id) || !$id) {
+            return 0;
+        }
+    }
+    update_post_meta($id, '_swpa_cfg', $cfg);
+    update_post_meta($id, '_swpa_slug', $cfg['slug']);
+    return (int) $id;
+}
+
+/** Is the slug free (not used by another event)? */
+function swpa_event_slug_free(string $slug, int $except = 0): bool {
+    $e = swpa_event_by_slug($slug);
+    return !$e || (int) $e['id'] === $except;
+}
+
+/** Copy of a configuration with fresh keys everywhere (references between days and items are kept). */
+function swpa_event_fresh_keys(array $cfg): array {
+    $map = [];
+    $nk = function (string $k) use (&$map) {
+        return $map[$k] ??= swpa_key();
+    };
+    foreach (['days', 'items', 'ddhf', 'questions'] as $list) {   // consent keys stay (e.g. 'privacy' is used by the form)
+        foreach ($cfg[$list] ?? [] as $i => $row) {
+            $cfg[$list][$i]['key'] = $nk($row['key']);
+            if ($list === 'items') {
+                $cfg[$list][$i]['day'] = $row['day'] !== '' ? $nk($row['day']) : '';
+            }
+            if ($list === 'questions') {
+                foreach ($row['options'] as $j => $o) {
+                    $cfg[$list][$i]['options'][$j]['key'] = swpa_key();
+                }
+            }
+        }
+    }
+    return $cfg;
+}

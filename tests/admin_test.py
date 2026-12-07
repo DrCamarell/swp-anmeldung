@@ -1,0 +1,159 @@
+"""Backend smoke/function test (local test WP on :8098, Edge via Playwright).
+
+Run after tests/setup_data.py and tests/form_test.py (needs registrations in event "test").
+"""
+import re, sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from wphelper import php, php_json, WP, URL
+
+SHOTS = Path(__file__).parent / "shots"
+SHOTS.mkdir(exist_ok=True)
+LOG = WP / "wp-content" / "debug.log"
+MAILS = WP / "wp-content" / "test-mails.txt"
+results = []
+
+
+def ok(name, cond, info=""):
+    results.append((name, bool(cond)))
+    print(("PASS " if cond else "FAIL ") + name + (f"  [{info}]" if info and not cond else ""))
+
+
+def no_php_error(page, name):
+    html = page.content()
+    bad = re.search(r"(Fatal error|Parse error|Warning</b>|Notice</b>|kritischen Fehler|critical error)", html)
+    ok(f"{name}: no PHP error on page", not bad, bad.group(0) if bad else "")
+
+
+log_start = LOG.stat().st_size if LOG.exists() else 0
+mail_start = MAILS.stat().st_size if MAILS.exists() else 0
+ev = php_json("echo json_encode(swpa_event_by_slug('test'));")
+EID = ev["id"]
+
+with sync_playwright() as p:
+    b = p.chromium.launch(channel="msedge", headless=True)
+    ctx = b.new_context(viewport={"width": 1400, "height": 1000}, accept_downloads=True)
+    page = ctx.new_page()
+    js_errors = []
+    page.on("pageerror", lambda e: js_errors.append(str(e)))
+    page.goto(URL + "/wp-login.php")
+    page.fill("#user_login", "admin"); page.fill("#user_pass", "admin-test-pw"); page.click("#wp-submit")
+    page.wait_for_load_state("networkidle")
+
+    # overview
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa&event={EID}")
+    no_php_error(page, "overview")
+    ok("overview lists registrations", page.locator("table").count() >= 1 and "TST" in page.content())
+    page.screenshot(path=str(SHOTS / "admin_overview.png"), full_page=True)
+
+    # toggle paid via AJAX on first row
+    reg_ids = php_json(f"echo json_encode(array_values(array_filter(swpa_reg_ids({EID}), fn($i) => swpa_reg_get($i)['status'] === 'registered' && swpa_reg_get($i)['total'] > 0)));")
+    rid = reg_ids[0]
+    before = php_json(f"echo json_encode([swpa_reg_get({rid})['paid']]);")
+    tog = page.locator(f"[data-id='{rid}'][data-flag='paid'], tr[data-id='{rid}'] .swpa-toggle-paid, tr#swpa-row-{rid} [data-flag='paid']").first
+    if tog.count():
+        tog.click(); page.wait_for_timeout(1500)
+        after = php_json(f"echo json_encode([swpa_reg_get({rid})['paid']]);")
+        ok("toggle paid changes flag", after != before, f"{before}->{after}")
+    else:
+        ok("toggle paid control found", False, "no toggle element for first row")
+
+    # edit existing ticket: change type to instructor -> total 0
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-edit&id={rid}")
+    no_php_error(page, "edit page")
+    page.select_option("select[name=type]", "instructor")
+    page.locator("button.button-primary:has-text('Speichern')").first.click()
+    page.wait_for_load_state("networkidle")
+    no_php_error(page, "after save")
+    r = php_json(f"echo json_encode(swpa_reg_get({rid}));")
+    ok("instructor ticket total 0", float(r["total"]) == 0.0, r["total"])
+    ok("type stored", r["type"] == "instructor", r["type"])
+
+    # new ticket (orga) for a late guest
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-edit&event={EID}&new=1")
+    no_php_error(page, "new ticket page")
+    page.fill("input[name=first]", "Spontan"); page.fill("input[name=last]", "Gast")
+    page.fill("input[name=email]", "gast@example.org")
+    hr = page.locator("input[name=hr_id]")
+    if hr.count():
+        hr.fill("000")
+    page.locator("input[name='items[]']").first.check()
+    page.locator("button.button-primary:has-text('Speichern')").first.click()
+    page.wait_for_load_state("networkidle")
+    no_php_error(page, "after new ticket")
+    gid = php_json(f"""$r = array_values(array_filter(swpa_reg_ids({EID}), fn($i) => swpa_reg_get($i)['data']['last'] === 'Gast'));
+        echo json_encode($r ? swpa_reg_get($r[0]) : null);""")
+    ok("late guest ticket created", gid is not None)
+    if gid:
+        ok("late guest is participant with ticket price", float(gid["total"]) > 0, gid["total"])
+
+    # PDF + CSV downloads
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa&event={EID}")
+    pdf_link = page.locator("a[href*='action=swpa_pdf']").first
+    if pdf_link.count():
+        resp = page.request.get(pdf_link.get_attribute("href").replace("&amp;", "&"))
+        data = resp.body()
+        ok("invoice PDF downloads", data[:4] == b"%PDF")
+        pages = len(re.findall(rb"/Type\s*/Page[^s]", data))
+        ok("invoice PDF has 1 page", pages == 1, str(pages))
+    else:
+        ok("PDF link present", False)
+    csv_link = page.locator("a[href*='action=swpa_csv']").first
+    csv = page.request.get(csv_link.get_attribute("href").replace("&amp;", "&")).body().decode("utf-8-sig")
+    ok("CSV has header + rows", csv.count("\n") >= 3 and ";" in csv.splitlines()[0])
+    ok("CSV contains late guest", "Gast" in csv)
+
+    # mail page: reminder to unpaid, preview then send
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-mail&event={EID}")
+    no_php_error(page, "mail page")
+    page.screenshot(path=str(SHOTS / "admin_mail.png"), full_page=True)
+    mode = page.locator("select[name=mode]")
+    if mode.count():
+        opts = mode.locator("option").all_inner_texts()
+        page.select_option("select[name=mode]", index=0)
+    page.fill("input[name=subject]", "Test {event}")
+    page.fill("textarea[name=body]", "Hallo {vorname}, Betrag {betrag}, Rechnung {rechnung}.")
+    page.locator("button[name=preview], input[name=preview]").first.click()
+    page.wait_for_load_state("networkidle")
+    no_php_error(page, "mail preview")
+    page.once("dialog", lambda d: d.accept())
+    send = page.locator("button[value=swpa_mail_send]")
+    if send.count():
+        send.first.click(); page.wait_for_load_state("networkidle")
+        no_php_error(page, "mail sent")
+        new_mails = MAILS.read_text(encoding="utf-8", errors="replace")[mail_start:]
+        ok("bulk mail sent with placeholders replaced", "Subject: Test " in new_mails and "{vorname}" not in new_mails)
+    else:
+        ok("send button present after preview", False)
+
+    # events: list, seed TdS 2027, open editor, save unchanged
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-events")
+    no_php_error(page, "events list")
+    seed = page.locator("a:has-text('TdS 2027 anlegen')")
+    if seed.count():
+        seed.first.click(); page.wait_for_load_state("networkidle")
+    tds = php_json("echo json_encode([swpa_event_by_slug('tds-2027')]);")[0]
+    ok("TdS 2027 seeded", tds is not None and tds["close"] == "2027-02-05T23:59" and not tds["active"])
+    if tds:
+        rental = [i for i in tds["items"] if i["group"] == "rental"]
+        ok("rental fee 20", rental and rental[0]["price"] == 20)
+        page.goto(f"{URL}/wp-admin/admin.php?page=swpa-events&edit={tds['id']}")
+        no_php_error(page, "event editor")
+        page.screenshot(path=str(SHOTS / "admin_event_editor.png"), full_page=True)
+        page.locator("button:has-text('Event speichern')").click(); page.wait_for_load_state("networkidle")
+        no_php_error(page, "event saved")
+        tds2 = php_json("echo json_encode([swpa_event_by_slug('tds-2027')]);")[0]
+        same = lambda c: (c["items"], c["days"], c["consents"], [ (q["key"], [o["key"] for o in q["options"]]) for q in c["questions"]], c["day_prices"])
+        ok("event save keeps config (keys stable)", same(tds) == same(tds2))
+
+    # settings
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-settings")
+    no_php_error(page, "settings")
+    ok("no JS errors in admin", not js_errors, "; ".join(js_errors)[:300])
+    b.close()
+
+log = LOG.read_text(encoding="utf-8", errors="replace")[log_start:] if LOG.exists() else ""
+ok("no PHP errors/warnings in debug.log", not re.search(r"PHP (Fatal|Warning|Notice|Deprecated|Parse)", log), log[:500])
+n = sum(1 for _, c in results if c)
+print(f"\n{n}/{len(results)} passed")
+sys.exit(0 if n == len(results) else 1)

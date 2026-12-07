@@ -1,0 +1,19 @@
+/* SWP Anmeldung – event editor */
+.swpa-ev .swpa-copy { width: 100%; max-width: 360px; font-family: monospace; font-size: 12px; margin: 1px 0; display: block; }
+.swpa-ev .swpa-state { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #e5e5e5; }
+.swpa-ev .swpa-state-open { background: #d7f0dc; color: #1e6b2c; }
+.swpa-ev .swpa-state-before { background: #fdf0d2; color: #7a5300; }
+.swpa-ev .swpa-state-after { background: #eee; color: #555; }
+.swpa-ev .swpa-state-inactive { background: #f6dcdc; color: #8a1f1f; }
+.swpa-ev h2 { margin-top: 2em; }
+.swpa-ev .swpa-rep td { vertical-align: top; }
+.swpa-ev .swpa-rep input[type=text], .swpa-ev .swpa-rep input[type=url], .swpa-ev .swpa-rep textarea, .swpa-ev .swpa-rep select { width: 100%; box-sizing: border-box; }
+.swpa-ev .swpa-rep textarea + textarea, .swpa-ev .swpa-rep input + input[type=text] { margin-top: 4px; }
+.swpa-ev .swpa-rep .swpa-num { width: 6em; }
+.swpa-ev .swpa-rep-act { width: 110px; white-space: nowrap; text-align: right; }
+.swpa-ev .swpa-rep-act .button-link { padding: 0 4px; text-decoration: none; font-size: 14px; }
+.swpa-ev .swpa-rep-act .swpa-del { color: #b32d2e; }
+.swpa-ev .swpa-used { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 8px; background: #dbe7f5; font-size: 11px; }
+.swpa-ev .swpa-optuse { color: #555; display: block; margin-top: 2px; }
+.swpa-ev .swpa-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 1000px; }
+.swpa-ev .swpa-two textarea { width: 100%; display: block; }

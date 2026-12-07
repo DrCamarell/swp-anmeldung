@@ -1,0 +1,214 @@
+<?php
+/* Public registration form: shortcode [swp_anmeldung event="tds-2027" lang="de|en"] and REST route swpa/v1/register. */
+
+defined('ABSPATH') || exit;
+
+add_shortcode('swp_anmeldung', 'swpa_shortcode');
+
+add_action('rest_api_init', function () {
+    register_rest_route('swpa/v1', '/register', [
+        'methods' => 'POST', 'callback' => 'swpa_rest_register', 'permission_callback' => '__return_true',
+    ]);
+});
+
+function swpa_shortcode($atts): string {
+    $a = shortcode_atts(['event' => '', 'lang' => 'de'], $atts);
+    $lang = swpa_lang($a['lang']);
+    $t = fn($de, $en) => esc_html(swpa_t($lang, $de, $en));
+    $cfg = swpa_event_by_slug((string) $a['event']);
+    if (!$cfg) {
+        return current_user_can(SWPA_CAP) ? '<p><strong>SWP Anmeldung: Event „' . esc_html($a['event']) . '“ nicht gefunden.</strong></p>' : '';
+    }
+    $state = swpa_event_state($cfg);
+    $admin = current_user_can(SWPA_CAP);
+    $out = '';
+    if ($state !== 'open') {
+        if ($state === 'before') {
+            $when = wp_date($lang === 'en' ? 'j F Y, g:i a' : 'd.m.Y, H:i \U\h\r', swpa_local_ts($cfg['open']));
+            $out .= '<p class="swpa-state">' . $t("Die Anmeldung öffnet am $when.", "Registration opens on $when.") . '</p>';
+        } elseif ($state === 'after') {
+            $out .= '<p class="swpa-state">' . $t('Die Anmeldung ist geschlossen.', 'Registration is closed.') . '</p>';
+        }
+        if (!$admin) {
+            return $out;
+        }
+        $out .= '<p class="swpa-preview">Vorschau für Admins – Testanmeldungen sind möglich und erscheinen im Backend.</p>';
+    }
+    wp_enqueue_style('swpa-form', SWPA_URL . 'assets/form.css', [], SWPA_VERSION);
+    wp_enqueue_script('swpa-form', SWPA_URL . 'assets/form.js', [], SWPA_VERSION, true);
+
+    $counts = swpa_item_counts($cfg['id']);
+    $L = fn($o) => esc_html(swpa_t($lang, $o['de'], $o['en']));
+    $f = fn($name, $label, $type = 'text', $req = true, $extra = '', $help = '') =>
+        "<label class=\"swpa-field\"><span>$label" . ($req ? ' *' : '') . "</span><input type=\"$type\" name=\"$name\"" . ($req ? ' required' : '') . " $extra>"
+        . ($help !== '' ? "<small>$help</small>" : '') . '</label>';
+
+    $out .= '<form class="swpa-form" novalidate data-endpoint="' . esc_url(rest_url('swpa/v1/register')) . '"'
+        . (is_user_logged_in() ? ' data-nonce="' . esc_attr(wp_create_nonce('wp_rest')) . '"' : '')
+        . ' data-lang="' . $lang . '" data-day-prices="' . esc_attr(wp_json_encode(array_values($cfg['day_prices'] ?? []))) . '">';
+    $out .= '<input type="hidden" name="event" value="' . esc_attr($cfg['slug']) . '"><input type="hidden" name="lang" value="' . $lang . '">';
+    $out .= '<div class="swpa-hp" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>';
+    $info = swpa_t($lang, $cfg['info_de'], $cfg['info_en']);
+    if ($info !== '') {
+        $out .= '<div class="swpa-info">' . wp_kses_post(wpautop($info)) . '</div>';
+    }
+
+    // person
+    $out .= '<fieldset><legend>' . $t('Teilnehmer/in', 'Participant') . '</legend><div class="swpa-grid">'
+        . $f('first', $t('Vorname', 'First name'), 'text', true, 'autocomplete="given-name"')
+        . $f('last', $t('Nachname', 'Last name'), 'text', true, 'autocomplete="family-name"')
+        . $f('email', $t('E-Mail', 'E-mail'), 'email', true, 'autocomplete="email"')
+        . $f('nationality', $t('Nationalität', 'Nationality'), 'text', true, '', $t('Nur für organisatorische Zwecke.', 'Only used for organisational purposes.'))
+        . $f('club', $t('Verein', 'Club'), 'text', true, 'autocomplete="organization"');
+    $out .= $f('hr_id', $t('HEMA-Ratings-ID', 'HEMA Ratings ID'), 'text', true, 'inputmode="numeric" pattern="\\d*" maxlength="8"',
+        $t('Die Zahl aus deinem Profil-Link, z.B. hemaratings.com/fighters/details/123456/. Wenn du noch keine ID hast: 000.',
+           'The number from your profile link, e.g. hemaratings.com/fighters/details/123456/. If you have no ID yet: 000.'));
+    if ($cfg['ddhf']) {
+        $out .= '<label class="swpa-field swpa-wide"><span>' . esc_html(swpa_t($lang, $cfg['ddhf_label_de'] ?? 'DDHF', $cfg['ddhf_label_en'] ?? 'DDHF'))
+            . ' *</span><select name="ddhf" required><option value="">–</option>';
+        foreach ($cfg['ddhf'] as $o) {
+            $out .= '<option value="' . esc_attr($o['key']) . '">' . $L($o) . '</option>';
+        }
+        $help = swpa_t($lang, $cfg['ddhf_help_de'] ?? '', $cfg['ddhf_help_en'] ?? '');
+        $out .= '</select>' . ($help !== '' ? '<small>' . esc_html($help) . '</small>' : '') . '</label>';
+    }
+    $out .= '</div></fieldset>';
+
+    // items per day
+    $out .= '<fieldset><legend>' . $t('Turniere, Workshops & Extras', 'Tournaments, workshops & extras') . '</legend>';
+    if (!empty($cfg['day_prices'])) {
+        $parts = [];
+        foreach ($cfg['day_prices'] as $i => $p) {
+            $parts[] = ($i === 0 ? $t('1 Tag', '1 day') : ($i + 1) . ' ' . $t('Tage', 'days')) . ': ' . swpa_money((float) $p, $lang);
+        }
+        $out .= '<p class="swpa-hint">' . $t('Ticket mit Turnier- und/oder Workshopteilnahme', 'Ticket with tournament and/or workshop participation')
+            . ' – ' . esc_html(implode(', ', $parts)) . '. ' . $t('Besucher/innen zahlen nichts.', 'Spectators are free.') . '</p>';
+    }
+    $days = $cfg['days'];
+    $days[] = ['key' => '', 'de' => 'Weitere', 'en' => 'More'];
+    foreach ($days as $day) {
+        $items = array_filter($cfg['items'], fn($it) => $it['day'] === $day['key']);
+        if (!$items) {
+            continue;
+        }
+        $out .= '<div class="swpa-day"><h4>' . $L($day) . '</h4>';
+        foreach (array_keys(SWPA_GROUPS) as $g) {
+            foreach (array_filter($items, fn($it) => $it['group'] === $g) as $it) {
+                $full = $it['cap'] > 0 && ($counts[$it['key']] ?? 0) >= $it['cap'];
+                $left = $it['cap'] > 0 && !$full ? $it['cap'] - ($counts[$it['key']] ?? 0) : null;
+                $out .= '<label class="swpa-item swpa-' . $g . ($full ? ' swpa-full' : '') . '">'
+                    . '<input type="checkbox" name="items[]" value="' . esc_attr($it['key']) . '" data-price="' . esc_attr($it['price'])
+                    . '" data-group="' . $g . '" data-day="' . esc_attr($it['day']) . '"' . ($full ? ' disabled' : '') . '>'
+                    . '<span class="swpa-label">' . $L($it) . '</span>'
+                    . '<span class="swpa-price">' . esc_html($it['price'] > 0 ? '+ ' . swpa_money($it['price'], $lang)
+                        : (in_array($g, ['tournament', 'workshop'], true) && !empty($cfg['day_prices']) ? swpa_t($lang, 'im Ticket', 'in ticket') : swpa_t($lang, 'kostenlos', 'free'))) . '</span>'
+                    . ($full ? '<span class="swpa-note">' . $t('ausgebucht', 'fully booked') . '</span>' : '')
+                    . ($left !== null && $left <= 5 ? '<span class="swpa-note">' . $t("noch $left Plätze", "$left places left") . '</span>' : '')
+                    . '</label>';
+            }
+        }
+        $out .= '</div>';
+    }
+    $out .= '<p class="swpa-hint">' . $t('Leihwaffen gibt es nur zusammen mit einem Turnier am selben Tag; die Waffe bleibt am Pool.',
+                                        'Loaner weapons are only available together with a tournament on the same day; the weapon stays at the pool.') . '</p>';
+    $out .= '</fieldset>';
+
+    // questions
+    if (!empty($cfg['questions'])) {
+        $out .= '<fieldset><legend>' . $t('Weitere Fragen', 'More questions') . '</legend>';
+        foreach ($cfg['questions'] as $q) {
+            $out .= '<div class="swpa-question"><span class="swpa-qlabel">' . $L($q) . ($q['required'] ? ' *' : '') . '</span>';
+            $help = swpa_t($lang, $q['help_de'] ?? '', $q['help_en'] ?? '');
+            if ($help !== '') {
+                $out .= '<small>' . esc_html($help) . '</small>';
+            }
+            foreach ($q['options'] as $o) {
+                $out .= '<label class="swpa-radio"><input type="radio" name="answers[' . esc_attr($q['key']) . ']" value="' . esc_attr($o['key']) . '"'
+                    . ($q['required'] ? ' required' : '') . '> ' . $L($o) . '</label>';
+            }
+            $out .= '</div>';
+        }
+        $out .= '</fieldset>';
+    }
+
+    // billing
+    $out .= '<fieldset><legend>' . $t('Rechnungsadresse', 'Billing address') . '</legend><div class="swpa-grid">'
+        . $f('bill_name', $t('Name / Firma', 'Name / company'), 'text', true, 'autocomplete="name"')
+        . $f('bill_street', $t('Straße und Hausnummer', 'Street and number'), 'text', true, 'autocomplete="street-address"')
+        . $f('bill_zip', $t('PLZ', 'Postcode'), 'text', true, 'autocomplete="postal-code"')
+        . $f('bill_city', $t('Ort', 'City'), 'text', true, 'autocomplete="address-level2"')
+        . $f('bill_country', $t('Land', 'Country'), 'text', true, 'autocomplete="country-name" value="' . $t('Deutschland', 'Germany') . '"')
+        . '</div></fieldset>';
+
+    // payment
+    $out .= '<fieldset><legend>' . $t('Zahlung', 'Payment') . '</legend>';
+    foreach ($cfg['payments'] as $i => $p) {
+        $out .= '<label class="swpa-radio"><input type="radio" name="payment" value="' . $p . '"' . ($i === 0 ? ' checked' : '') . '> '
+            . esc_html(swpa_t($lang, ...SWPA_PAYMENTS[$p])) . '</label>';
+    }
+    $out .= '<label class="swpa-field swpa-wide"><span>' . $t('Anmerkung (optional)', 'Note (optional)') . '</span><textarea name="note" rows="3" maxlength="1000"></textarea></label>';
+    $out .= '</fieldset>';
+
+    // consents
+    $out .= '<fieldset><legend>' . $t('Zustimmungen', 'Consents') . '</legend>';
+    foreach ($cfg['consents'] as $c) {
+        $txt = $L($c);
+        if ($c['key'] === 'privacy' && $cfg['privacy_url']) {
+            $txt .= ' <a href="' . esc_url($cfg['privacy_url']) . '" target="_blank" rel="noopener">' . $t('Datenschutzhinweise', 'Privacy notice') . '</a>';
+        }
+        if (!empty($c['url'])) {
+            $txt .= ' <a href="' . esc_url($c['url']) . '" target="_blank" rel="noopener">(' . $t('Dokument', 'document') . ')</a>';
+        }
+        if (($c['type'] ?? 'check') === 'yesno') {
+            $n = 'consents[' . esc_attr($c['key']) . ']';
+            $out .= '<div class="swpa-question"><span>' . $txt . ($c['required'] ? ' *' : '') . '</span>'
+                . '<label class="swpa-radio"><input type="radio" name="' . $n . '" value="yes"' . ($c['required'] ? ' required' : '') . '> ' . $t('Ja, ich willige ein.', 'Yes, I consent.') . '</label>'
+                . '<label class="swpa-radio"><input type="radio" name="' . $n . '" value="no"> ' . $t('Nein, ich willige nicht ein.', 'No, I do not consent.') . '</label></div>';
+        } else {
+            $out .= '<label class="swpa-check"><input type="checkbox" name="consents[' . esc_attr($c['key']) . ']" value="1"'
+                . ($c['required'] ? ' required' : '') . '> <span>' . $txt . ($c['required'] ? ' *' : '') . '</span></label>';
+        }
+    }
+    $out .= '</fieldset>';
+
+    $out .= '<div class="swpa-total">' . $t('Summe', 'Total') . ': <strong data-total>' . esc_html(swpa_money(0, $lang)) . '</strong></div>'
+        . '<div class="swpa-errors" role="alert"></div>'
+        . '<button type="submit" class="swpa-submit">' . $t('Verbindlich anmelden', 'Register now') . '</button>'
+        . '<p class="swpa-hint">* ' . $t('Pflichtfeld', 'required') . '</p>'
+        . '</form><div class="swpa-done" hidden></div>';
+    return $out;
+}
+
+function swpa_rest_register(WP_REST_Request $req) {
+    $in = $req->get_json_params() ?: $req->get_body_params();
+    $lang = swpa_lang($in['lang'] ?? 'de');
+    if (!empty($in['website'])) {                                  // honeypot
+        return new WP_REST_Response(['ok' => false, 'errors' => ['form' => 'spam']], 400);
+    }
+    $key = 'swpa_rl_' . swpa_ip_key();                           // max. 10 successful registrations per hour and connection
+    $n = (int) get_transient($key);
+    if ($n >= 10 && !current_user_can(SWPA_CAP)) {
+        return new WP_REST_Response(['ok' => false, 'errors' => ['form' => swpa_t($lang,
+            'Zu viele Anmeldungen von diesem Anschluss. Bitte später erneut versuchen oder uns schreiben.',
+            'Too many registrations from this connection. Please try again later or contact us.')]], 429);
+    }
+    $cfg = swpa_event_by_slug((string) ($in['event'] ?? ''));
+    if (!$cfg) {
+        return new WP_REST_Response(['ok' => false, 'errors' => ['form' => 'Event?']], 404);
+    }
+    if (swpa_event_state($cfg) !== 'open' && !current_user_can(SWPA_CAP)) {
+        return new WP_REST_Response(['ok' => false, 'errors' => ['form' => swpa_t($lang, 'Die Anmeldung ist nicht geöffnet.', 'Registration is not open.')]], 403);
+    }
+    $res = swpa_reg_create($cfg, $in, $lang);
+    if (!$res['ok']) {
+        return new WP_REST_Response($res, 422);
+    }
+    set_transient($key, $n + 1, HOUR_IN_SECONDS);
+    $reg = swpa_reg_get($res['id']);
+    $msg = swpa_t($lang,
+        "Danke, {$reg['data']['first']}! Deine Anmeldung ist eingegangen. Du bekommst gleich eine Bestätigung per E-Mail an {$reg['data']['email']}"
+            . ($reg['data']['payment'] === 'transfer' ? ' mit der Rechnung und den Überweisungsdaten.' : '.'),
+        "Thank you, {$reg['data']['first']}! Your registration has been received. You will get a confirmation e-mail at {$reg['data']['email']}"
+            . ($reg['data']['payment'] === 'transfer' ? ' with the invoice and bank details.' : '.'));
+    return new WP_REST_Response(['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total']], 200);
+}
