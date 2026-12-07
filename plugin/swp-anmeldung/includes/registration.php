@@ -315,9 +315,11 @@ function swpa_reg_save_admin(array $cfg, int $id, array $in): array {
     update_post_meta($id, '_swpa_override', $ov);
     update_post_meta($id, '_swpa_total', $total);
     update_post_meta($id, '_swpa_status', isset(SWPA_STATUS[$in['status'] ?? '']) ? $in['status'] : 'registered');
+    $was_paid = (bool) get_post_meta($id, '_swpa_paid', true);
     update_post_meta($id, '_swpa_paid', !empty($in['paid']) ? 1 : 0);
     update_post_meta($id, '_swpa_checkin', !empty($in['checkin']) ? 1 : 0);
     update_post_meta($id, '_swpa_admin_note', mb_substr(sanitize_textarea_field((string) ($in['admin_note'] ?? '')), 0, 2000));
+    swpa_after_paid_change($id, $was_paid);
     $changed = $old && $old['invoice'] && abs($old['total'] - $total) >= 0.01;
     return ['ok' => true, 'id' => $id, 'errors' => [], 'changed_total' => (bool) $changed, 'old_total' => $old ? $old['total'] : null];
 }
@@ -326,7 +328,11 @@ function swpa_reg_set_flag(int $id, string $flag, bool $on): bool {
     if (!in_array($flag, ['paid', 'checkin'], true) || !swpa_reg_get($id)) {
         return false;
     }
+    $was = (bool) get_post_meta($id, '_swpa_paid', true);
     update_post_meta($id, "_swpa_$flag", $on ? 1 : 0);
+    if ($flag === 'paid') {
+        swpa_after_paid_change($id, $was);
+    }
     return true;
 }
 
@@ -379,13 +385,63 @@ function swpa_event_stats(array $cfg): array {
 }
 
 /** Replace {vorname} {nachname} {betrag} {rechnung} {event} in a mail text. */
+/** Pick the language part of a bilingual text "Deutsch #### English" (no separator = same text for all). */
+function swpa_lang_part(string $text, string $lang): string {
+    $parts = preg_split('/\s*####\s*/', $text, 2);
+    return trim(count($parts) === 2 ? $parts[$lang === 'en' ? 1 : 0] : $text);
+}
+
 function swpa_mail_placeholders(string $text, array $cfg, array $reg): string {
     $l = $reg['lang'];
-    return strtr($text, [
+    $set = swpa_settings();
+    $t = fn($de, $en) => swpa_t($l, $de, $en);
+    $lines = '';
+    foreach (swpa_reg_lines($cfg, $reg) as $ln) {
+        $lines .= '- ' . $ln['label'] . ': ' . ($ln['price'] === null ? $t('inklusive', 'included') : swpa_money($ln['price'], $l)) . "\n";
+    }
+    $lines .= $t('Summe', 'Total') . ': ' . swpa_money($reg['total'], $l);
+    $ref = trim(($reg['invoice']['number'] ?? '') . ' ' . ($reg['data']['last'] ?? ''));
+    $bank = trim("{$set['holder']}\nIBAN: {$set['iban']}\nBIC: {$set['bic']}\n{$set['bank']}");
+    return strtr(swpa_lang_part($text, $l), [
         '{vorname}' => $reg['data']['first'] ?? '', '{nachname}' => $reg['data']['last'] ?? '',
         '{betrag}' => swpa_money($reg['total'], $l), '{rechnung}' => $reg['invoice']['number'] ?? '',
         '{event}' => swpa_t($l, $cfg['title_de'], $cfg['title_en']),
+        '{positionen}' => $lines, '{bankdaten}' => $bank, '{verwendungszweck}' => $ref,
+        '{frist}' => (string) ($cfg['pay_days'] ?? 14), '{signatur}' => $set['signature'],
     ]);
+}
+
+/** Payment confirmation (template from settings), with the invoice marked as paid attached. */
+function swpa_mail_paid(int $id): bool {
+    $reg = swpa_reg_get($id);
+    $cfg = $reg ? swpa_event_cfg($reg['event']) : null;
+    if (!$reg || !$cfg || !is_email($reg['data']['email'] ?? '')) {
+        return false;
+    }
+    $set = swpa_settings();
+    $subject = swpa_mail_placeholders($set['mail_paid_subject'], $cfg, $reg);
+    $file = $reg['invoice'] ? swpa_invoice_pdf_file($id) : null;
+    $headers = ['Content-Type: text/plain; charset=UTF-8'];
+    if (is_email($set['reply_to'])) {
+        $headers[] = 'Reply-To: ' . $set['reply_to'];
+    }
+    $ok = wp_mail($reg['data']['email'], $subject, swpa_mail_placeholders($set['mail_paid_body'], $cfg, $reg), $headers, array_filter([$file]));
+    if ($file) {
+        @unlink($file);
+        @rmdir(dirname($file));
+    }
+    if ($ok) {
+        swpa_reg_log_mail($id, $subject);
+    }
+    return $ok;
+}
+
+/** Called whenever "paid" may have changed: sends the confirmation once when it switches to paid. */
+function swpa_after_paid_change(int $id, bool $was_paid): void {
+    $reg = swpa_reg_get($id);
+    if ($reg && !$was_paid && $reg['paid'] && $reg['total'] > 0 && swpa_settings()['paid_mail'] === '1') {
+        swpa_mail_paid($id);
+    }
 }
 
 function swpa_option_label(array $opts, string $key, string $lang): string {
@@ -455,7 +511,7 @@ function swpa_mail_confirmation(int $id): void {
     }
     $body .= $t("Wenn sich etwas ändert oder du absagen musst, antworte einfach auf diese E-Mail.\n\nViele Grüße\n",
                 "If anything changes or you need to cancel, just reply to this e-mail.\n\nBest regards\n")
-        . $set['name'] . "\n";
+        . ($set['signature'] !== '' ? $set['signature'] . "\n" : '') . $set['name'] . "\n";
     $files = [];
     if ($reg['data']['payment'] === 'transfer' && $inv) {
         $files[] = swpa_invoice_pdf_file($id);

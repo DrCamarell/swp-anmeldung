@@ -590,16 +590,16 @@ add_action('admin_post_swpa_csv', function () {
 
 /* ---------- e-mails ---------- */
 
-const SWPA_MAIL_PRESETS = [
-    'reminder' => [
-        'Zahlungserinnerung {event} / Payment reminder ({rechnung})',
-        "Hallo {vorname},\n\nfür deine Anmeldung zu {event} haben wir noch keine Zahlung erhalten. Bitte überweise {betrag} mit dem Verwendungszweck {rechnung} {nachname}. Falls du schon bezahlt hast, ignoriere diese E-Mail bitte.\n\n####\n\nHi {vorname},\n\nwe have not yet received the payment for your registration for {event}. Please transfer {betrag} with the reference {rechnung} {nachname}. If you have already paid, please ignore this e-mail.\n\nViele Grüße / Best regards",
-    ],
-    'info' => [
-        'Infos zu {event} / Information about {event}',
-        "Hallo {vorname},\n\n…\n\n####\n\nHi {vorname},\n\n…\n\nViele Grüße / Best regards",
-    ],
-];
+/** Mail templates: payment reminder/confirmation come from the settings (editable there). */
+function swpa_mail_presets(): array {
+    $set = swpa_settings();
+    return [
+        'reminder' => [$set['mail_reminder_subject'], $set['mail_reminder_body']],
+        'paid'     => [$set['mail_paid_subject'], $set['mail_paid_body']],
+        'info'     => ['Infos zu {event} #### Information about {event}',
+                       "Hallo {vorname},\n\n…\n\nViele Grüße\n{signatur}\n####\nHi {vorname},\n\n…\n\nBest regards\n{signatur}"],
+    ];
+}
 
 /** Recipients for the mail page: explicit ids or a filter ('all', 'unpaid', 'item:KEY', 'type:KEY'). */
 function swpa_mail_recipients(array $cfg, string $mode, array $ids): array {
@@ -642,8 +642,8 @@ function swpa_admin_mail_page(): void {
     $ids = array_values(array_filter(array_map('intval', explode(',', (string) ($_REQUEST['ids'] ?? '')))));
     $mode = sanitize_text_field(wp_unslash((string) ($_REQUEST['mode'] ?? ($ids ? 'ids' : 'all'))));
     $preset = sanitize_key((string) ($_GET['preset'] ?? ''));
-    $subject = isset($_POST['subject']) ? sanitize_text_field(wp_unslash((string) $_POST['subject'])) : (SWPA_MAIL_PRESETS[$preset][0] ?? '');
-    $body = isset($_POST['body']) ? sanitize_textarea_field(wp_unslash((string) $_POST['body'])) : (SWPA_MAIL_PRESETS[$preset][1] ?? '');
+    $subject = isset($_POST['subject']) ? sanitize_text_field(wp_unslash((string) $_POST['subject'])) : (swpa_mail_presets()[$preset][0] ?? '');
+    $body = isset($_POST['body']) ? sanitize_textarea_field(wp_unslash((string) $_POST['body'])) : (swpa_mail_presets()[$preset][1] ?? '');
     $attach = !empty($_POST['attach']);
     $preview = !empty($_POST['preview']);
     if ($preview) {
@@ -652,7 +652,9 @@ function swpa_admin_mail_page(): void {
     $rcpt = swpa_mail_recipients($cfg, $mode, $ids);
 
     echo '<p>Vorlagen: <a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => 'reminder', 'mode' => 'unpaid'])) . '">Zahlungserinnerung (an alle Unbezahlten)</a> · '
-        . '<a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => 'info', 'mode' => $mode, 'ids' => implode(',', $ids)])) . '">Info-Mail</a></p>';
+        . '<a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => 'paid', 'mode' => $mode, 'ids' => implode(',', $ids)])) . '">Zahlungsbestätigung</a> · '
+        . '<a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => 'info', 'mode' => $mode, 'ids' => implode(',', $ids)])) . '">Info-Mail</a></p>'
+        . '<p class="description">Platzhalter: ' . esc_html(SWPA_MAIL_HELP) . '. Text auf Deutsch, dann eine Zeile <code>####</code>, dann Englisch – jede Person bekommt ihre Sprache.</p>';
     echo '<form method="post" action="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id']])) . '" class="swpa-mail">';
     wp_nonce_field('swpa_mail');
     echo '<input type="hidden" name="ids" value="' . esc_attr(implode(',', $ids)) . '">';
@@ -750,8 +752,13 @@ function swpa_admin_settings_page(): void {
     echo '<input type="hidden" name="action" value="swpa_settings"><table class="form-table">';
     foreach (SWPA_SETTING_FIELDS as $k => [$label, $type]) {
         echo '<tr><th><label for="swpa-' . $k . '">' . esc_html($label) . '</label></th><td>';
-        if ($type === 'textarea') {
-            echo '<textarea id="swpa-' . $k . '" name="' . $k . '" rows="3" class="large-text">' . esc_textarea($s[$k]) . '</textarea>';
+        if ($type === 'textarea' || $type === 'mailbody') {
+            echo '<textarea id="swpa-' . $k . '" name="' . $k . '" rows="' . ($type === 'mailbody' ? 16 : 3) . '" class="large-text">' . esc_textarea($s[$k]) . '</textarea>';
+            if ($type === 'mailbody') {
+                echo '<p class="description">Platzhalter: ' . esc_html(SWPA_MAIL_HELP) . '</p>';
+            }
+        } elseif ($type === 'checkbox') {
+            echo '<label><input id="swpa-' . $k . '" type="checkbox" name="' . $k . '" value="1"' . checked($s[$k], '1', false) . '> ja</label>';
         } else {
             echo '<input id="swpa-' . $k . '" type="' . ($type === 'email' ? 'email' : 'text') . '" name="' . $k . '" value="' . esc_attr($s[$k]) . '" class="regular-text">';
         }
