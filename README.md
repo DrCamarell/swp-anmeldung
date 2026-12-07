@@ -1,6 +1,6 @@
 # swp-anmeldung
 
-WordPress plugin for event registration of Schildwache Potsdam e.V. (see `CLAUDE.md`, `ANFORDERUNGEN.md`).
+WordPress plugin for event registration and ticket management of Schildwache Potsdam e.V.
 
 ## Shortcode
 

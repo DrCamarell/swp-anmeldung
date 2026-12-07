@@ -2,3 +2,8 @@ dist/
 tests/shots/
 __pycache__/
 *.pyc
+
+# internal notes, kept local only
+CLAUDE.md
+ANFORDERUNGEN.md
+STATUS.md
