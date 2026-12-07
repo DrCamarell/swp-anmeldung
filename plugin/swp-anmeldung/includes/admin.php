@@ -348,6 +348,11 @@ function swpa_admin_edit_page(): void {
     $v = fn($k) => esc_attr((string) ($d[$k] ?? ''));
     echo '<h1>' . ($reg ? 'Ticket bearbeiten: ' . esc_html(($d['first'] ?? '') . ' ' . ($d['last'] ?? '')) : 'Neues Ticket') . ' <small>– ' . esc_html($cfg['title_de']) . '</small></h1>';
     swpa_admin_notice();
+    $purged = $reg ? get_post_meta($reg['id'], '_swpa_purged', true) : '';
+    if ($purged) {
+        echo '<div class="notice notice-info"><p>Personendaten am ' . esc_html(wp_date('d.m.Y', strtotime($purged)))
+            . ' gelöscht (Speicherfrist). Erhalten sind nur die Angaben der Rechnung.</p></div>';
+    }
     if ($reg) {
         echo '<p class="swpa-meta">Angemeldet am ' . esc_html(wp_date('d.m.Y H:i', strtotime($reg['created']))) . ' · Sprache ' . esc_html(strtoupper($reg['lang']))
             . ($reg['invoice'] ? ' · Rechnung ' . esc_html($reg['invoice']['number']) . ' vom ' . esc_html(wp_date('d.m.Y', strtotime($reg['invoice']['date'])))

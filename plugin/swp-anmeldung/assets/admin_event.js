@@ -5,6 +5,18 @@
 
   document.addEventListener('click', function (ev) {
     var t = ev.target;
+    if (t.classList.contains('swpa-consents-tpl')) {
+      var used = parseInt(t.getAttribute('data-used') || '0', 10);
+      if (!window.confirm('Alle Zustimmungen dieses Events durch die der Vorlage ersetzen?'
+          + (used ? ' Es gibt schon ' + used + ' Anmeldungen: deren bisherige Zustimmungen bleiben gespeichert, '
+          + 'erscheinen aber nur noch, wenn der Schlüssel in der Vorlage gleich ist.' : '')
+          + ' Ungespeicherte Änderungen auf dieser Seite gehen verloren.')) ev.preventDefault();
+      return;
+    }
+    if (t.classList.contains('swpa-purge-btn')) {
+      if (!window.confirm('Anmeldedaten dieses Events endgültig löschen? Das lässt sich nicht rückgängig machen.')) ev.preventDefault();
+      return;
+    }
     if (t.classList.contains('swpa-copy')) {
       t.select();
       return;

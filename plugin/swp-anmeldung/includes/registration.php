@@ -547,3 +547,57 @@ function swpa_mail_admin(int $id): void {
     wp_mail($to, "Neue Anmeldung {$cfg['title_de']}: {$reg['data']['first']} {$reg['data']['last']}", $body,
             ['Content-Type: text/plain; charset=UTF-8', 'Reply-To: ' . $reg['data']['email']]);
 }
+
+/** Fields kept when the personal data of a registration with an invoice is deleted (needed to reproduce the invoice). */
+const SWPA_PURGE_KEEP = ['first', 'last', 'club', 'bill_name', 'bill_street', 'bill_zip', 'bill_city', 'bill_country', 'payment', 'items'];
+
+/**
+ * Delete the personal data of one registration after the retention period.
+ * With an invoice (also replaced ones): keep only what the invoice shows (SWPA_PURGE_KEEP, amounts, number, paid) -> 'anon'.
+ * Without an invoice: delete the registration completely -> 'deleted'. Already purged: 'skip'.
+ */
+function swpa_reg_purge(int $id): string {
+    $reg = swpa_reg_get($id);
+    if (!$reg) {
+        return 'skip';
+    }
+    if (get_post_meta($id, '_swpa_purged', true)) {
+        return 'skip';
+    }
+    if (!$reg['invoice'] && !get_post_meta($id, '_swpa_invoice_history', true)) {
+        wp_delete_post($id, true);
+        return 'deleted';
+    }
+    update_post_meta($id, '_swpa_data', array_intersect_key($reg['data'], array_flip(SWPA_PURGE_KEEP)));
+    foreach (['_swpa_admin_note', '_swpa_mails', '_swpa_checkin'] as $k) {
+        delete_post_meta($id, $k);
+    }
+    update_post_meta($id, '_swpa_purged', wp_date('Y-m-d'));
+    return 'anon';
+}
+
+/** Purge all registrations of an event. Returns ['anon' => n, 'deleted' => n]. */
+function swpa_event_purge(int $event_id): array {
+    $n = ['anon' => 0, 'deleted' => 0, 'skip' => 0];
+    foreach (swpa_reg_ids($event_id) as $rid) {
+        $n[swpa_reg_purge($rid)]++;
+    }
+    $cfg = swpa_event_cfg($event_id);
+    if ($cfg) {
+        $cfg['purged'] = wp_date('Y-m-d');
+        swpa_event_store($event_id, $cfg);
+    }
+    return $n;
+}
+
+/** Events whose retention period is over but whose registration data was not deleted yet. */
+function swpa_events_purge_due(): array {
+    $due = [];
+    foreach (swpa_event_list() as $e) {
+        $ts = swpa_event_purge_due_ts($e);
+        if ($ts && time() >= $ts && empty($e['purged']) && swpa_reg_ids($e['id'])) {
+            $due[] = $e;
+        }
+    }
+    return $due;
+}

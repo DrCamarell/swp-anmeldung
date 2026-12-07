@@ -7,6 +7,9 @@ add_action('admin_post_swpa_event_save', 'swpa_admin_event_save');
 add_action('admin_post_swpa_event_new', 'swpa_admin_event_new');
 add_action('admin_post_swpa_event_dup', 'swpa_admin_event_dup');
 add_action('admin_post_swpa_event_seed', 'swpa_admin_event_seed');
+add_action('admin_post_swpa_event_consents', 'swpa_admin_event_consents');
+add_action('admin_post_swpa_event_purge', 'swpa_admin_event_purge');
+add_action('admin_notices', 'swpa_admin_purge_notice');
 
 function swpa_admin_events_url(array $args = []): string {
     return add_query_arg($args, admin_url('admin.php?page=swpa-events'));
@@ -27,6 +30,9 @@ const SWPA_EVENT_MSGS = [
     'slug'     => ['error', 'Der Kurzname ist schon bei einem anderen Event vergeben – der alte Kurzname wurde behalten.'],
     'noslug'   => ['error', 'Bitte einen Kurznamen angeben (z.B. tds-2027).'],
     'notfound' => ['error', 'Event nicht gefunden.'],
+    'consents' => ['success', 'Zustimmungen aus der aktuellen Vorlage übernommen. Bitte Texte und Links prüfen (z.B. Code of Conduct, Stornofrist).'],
+    'purged'   => ['success', 'Anmeldedaten gelöscht.'],
+    'nopurge'  => ['error', 'Löschen ist erst nach dem Event möglich (letzten Eventtag eintragen).'],
 ];
 
 /** How often items, question options and DDHF options were chosen (active registrations). */
@@ -88,6 +94,44 @@ function swpa_admin_event_seed(): void {
     exit;
 }
 
+function swpa_admin_event_consents(): void {
+    swpa_admin_event_guard('swpa_event_consents');
+    $id = (int) ($_POST['event_id'] ?? 0);
+    $ok = swpa_event_consents_from_template($id);
+    wp_safe_redirect(swpa_admin_events_url($ok ? ['edit' => $id, 'msg' => 'consents'] : ['msg' => 'notfound']) . '#swpa-rep-consents');
+    exit;
+}
+
+function swpa_admin_event_purge(): void {
+    swpa_admin_event_guard('swpa_event_purge');
+    $id = (int) ($_POST['event_id'] ?? 0);
+    $cfg = swpa_event_cfg($id);
+    if (!$cfg) {
+        wp_safe_redirect(swpa_admin_events_url(['msg' => 'notfound']));
+        exit;
+    }
+    $end = swpa_event_end_ts($cfg);
+    if (!$end || time() < $end) {
+        wp_safe_redirect(swpa_admin_events_url(['edit' => $id, 'msg' => 'nopurge']));
+        exit;
+    }
+    $n = swpa_event_purge($id);
+    wp_safe_redirect(swpa_admin_events_url(['edit' => $id, 'msg' => 'purged', 'anon' => $n['anon'], 'del' => $n['deleted']]) . '#swpa-purge');
+    exit;
+}
+
+/** Reminder on the plugin pages when registration data must be deleted. */
+function swpa_admin_purge_notice(): void {
+    if (!current_user_can(SWPA_CAP) || !str_starts_with(sanitize_key($_GET['page'] ?? ''), 'swpa')) {
+        return;
+    }
+    foreach (swpa_events_purge_due() as $e) {
+        echo '<div class="notice notice-warning"><p><strong>Datenschutz:</strong> Die Speicherfrist für die Anmeldedaten von „'
+            . esc_html($e['title_de']) . '“ ist abgelaufen. <a href="' . esc_url(swpa_admin_events_url(['edit' => $e['id']]) . '#swpa-purge')
+            . '">Jetzt löschen</a></p></div>';
+    }
+}
+
 function swpa_admin_event_save(): void {
     swpa_admin_event_guard('swpa_event_save');
     $id = (int) ($_POST['event_id'] ?? 0);
@@ -122,6 +166,10 @@ function swpa_admin_events_page(): void {
     $msg = sanitize_key($_GET['msg'] ?? '');
     if (isset(SWPA_EVENT_MSGS[$msg])) {
         [$type, $text] = SWPA_EVENT_MSGS[$msg];
+        if ($msg === 'purged') {
+            $text .= sprintf(' %d Anmeldungen mit Rechnung auf die Rechnungsangaben reduziert, %d ohne Rechnung vollständig gelöscht.',
+                (int) ($_GET['anon'] ?? 0), (int) ($_GET['del'] ?? 0));
+        }
         echo '<div class="notice notice-' . $type . ' is-dismissible"><p>' . esc_html($text) . '</p></div>';
     }
     $edit = (int) ($_GET['edit'] ?? 0);
@@ -228,6 +276,8 @@ function swpa_admin_event_form(array $cfg): void {
         . '<p class="description">Inaktiv sehen nur Admins das Formular (Vorschau, Testanmeldungen möglich).</p></td></tr>'
         . '<tr><th>Anmeldezeitraum</th><td>von <input type="datetime-local" name="cfg[open]" value="' . $v('open') . '"> bis <input type="datetime-local" name="cfg[close]" value="' . $v('close') . '">'
         . '<p class="description">Zeitzone der Website (' . esc_html(wp_timezone_string()) . '). Leer = ohne Grenze.</p></td></tr>'
+        . '<tr><th>Letzter Eventtag</th><td><input type="date" name="cfg[end]" value="' . $v('end') . '">'
+        . '<p class="description">Ab diesem Tag läuft die Speicherfrist der Anmeldedaten (' . SWPA_RETENTION_MONTHS . ' Monate). Leer = Anmeldeschluss zählt.</p></td></tr>'
         . '<tr><th>Ticketpreise nach Tagen</th><td><input type="text" name="cfg[day_prices]" value="' . esc_attr(implode('; ', array_map(fn($p) => rtrim(rtrim(number_format((float) $p, 2, ',', ''), '0'), ','), $cfg['day_prices'] ?? []))) . '" placeholder="40; 60">'
         . '<p class="description">Preis für 1 Tag; 2 Tage; … mit Turnier- und/oder Workshopteilnahme, getrennt durch Semikolon (z.B. <code>40; 60</code>). Leer = es zählen nur die Preise der einzelnen Positionen. Buffet und Leihwaffen kommen immer extra dazu.</p></td></tr>'
         . '<tr><th>Zahlungsarten</th><td>';
@@ -325,6 +375,45 @@ function swpa_admin_event_form(array $cfg): void {
         ['Link zum Dokument', fn($r, $p) => '<input type="url" name="' . $p . '[url]" value="' . esc_attr($r['url'] ?? '') . '" placeholder="https://…">'],
     ], $cfg['consents'], ['key' => '', 'type' => 'check', 'required' => false, 'de' => '', 'en' => '', 'url' => ''],
         '„Häkchen“ + Pflicht = muss angehakt werden; ohne Pflicht = freiwillig. „Ja/Nein wählen“ = man muss sich aktiv entscheiden (z.B. Fotos). Beim Datenschutz wird zusätzlich der Link zur Datenschutzerklärung angezeigt.');
+    $tplKeys = array_column(swpa_event_template()['consents'], 'key');
+    $same = array_column($cfg['consents'], 'key') === $tplKeys;
+    echo '<p><button type="submit" form="swpa-consents-tpl" class="button swpa-consents-tpl" data-used="' . (int) $usage['total'] . '">Zustimmungen aus Vorlage übernehmen</button> '
+        . '<span class="description">' . ($same ? 'Entspricht der Vorlage (Reihenfolge der Zustimmungen).'
+            : '<strong>Weicht von der aktuellen Vorlage ab.</strong>') . ' Ersetzt alle Zustimmungen dieses Events durch die der Vorlage; ungespeicherte Änderungen oben gehen verloren.</span></p>';
 
     echo '<p class="submit"><button type="submit" class="button button-primary button-large">Event speichern</button></p></form>';
+    echo '<form method="post" id="swpa-consents-tpl" action="' . esc_url(admin_url('admin-post.php')) . '">';
+    wp_nonce_field('swpa_event_consents');
+    echo '<input type="hidden" name="action" value="swpa_event_consents"><input type="hidden" name="event_id" value="' . (int) $id . '"></form>';
+    swpa_admin_event_purge_box($cfg);
+}
+
+function swpa_admin_event_purge_box(array $cfg): void {
+    $fmt = fn($ts) => wp_date('d.m.Y', $ts);
+    $end = swpa_event_end_ts($cfg);
+    $due = swpa_event_purge_due_ts($cfg);
+    $n = count(swpa_reg_ids($cfg['id']));
+    echo '<h2 id="swpa-purge">Datenschutz: Anmeldedaten löschen</h2><p>Laut Datenschutzhinweisen werden die Anmeldedaten '
+        . SWPA_RETENTION_MONTHS . ' Monate nach dem Event gelöscht. Rechnungen sind ausgenommen: Bei Anmeldungen mit Rechnung bleiben nur die '
+        . 'Angaben auf der Rechnung (Name, Verein, Rechnungsadresse, Positionen, Betrag, Zahlungsart, bezahlt); E-Mail, Nationalität, '
+        . 'DDHF-Kategorie, HEMA-Ratings-ID, Anmerkung, Antworten, Zustimmungen, interne Notiz, Mail-Verlauf und Check-in werden gelöscht. '
+        . 'Anmeldungen ohne Rechnung werden ganz gelöscht.</p>';
+    if (!empty($cfg['purged'])) {
+        echo '<p><strong>Gelöscht am ' . esc_html(wp_date('d.m.Y', strtotime($cfg['purged']))) . '.</strong></p>';
+    }
+    if (!$end) {
+        echo '<p class="description">Bitte oben den letzten Eventtag eintragen und speichern.</p>';
+        return;
+    }
+    echo '<p>Eventende: ' . esc_html($fmt($end)) . ' · Löschen fällig ab: <strong>' . esc_html($fmt($due)) . '</strong> · Anmeldungen gespeichert: ' . $n . '</p>';
+    if (time() < $end || !$n) {
+        echo '<p class="description">' . (!$n ? 'Keine Anmeldungen gespeichert.' : 'Löschen ist ab dem Tag nach dem Event möglich.') . '</p>';
+        return;
+    }
+    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="swpa-purge-form">';
+    wp_nonce_field('swpa_event_purge');
+    echo '<input type="hidden" name="action" value="swpa_event_purge"><input type="hidden" name="event_id" value="' . (int) $cfg['id'] . '">'
+        . '<p>Vorher ggf. den CSV-Export für die Ergebnisübermittlung sichern. </p>'
+        . '<button type="submit" class="button button-secondary swpa-purge-btn">Anmeldedaten dieses Events jetzt löschen</button>'
+        . (time() < $due ? ' <span class="description">(Frist noch nicht abgelaufen – früheres Löschen ist erlaubt.)</span>' : '') . '</form>';
 }

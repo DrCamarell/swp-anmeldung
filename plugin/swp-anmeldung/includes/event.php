@@ -23,6 +23,7 @@ function swpa_event_template(): array {
         'slug'     => '',
         'title_de' => '', 'title_en' => '',
         'open'     => '', 'close' => '',
+        'end'      => '',   // last event day (Y-m-d), basis for the retention period of registration data
         'active'   => false,
         'info_de'  => '', 'info_en' => '',
         'days'     => [['key' => $sa, 'de' => 'Samstag', 'en' => 'Saturday'], ['key' => $so, 'de' => 'Sonntag', 'en' => 'Sunday']],
@@ -132,6 +133,36 @@ function swpa_event_state(array $cfg): string {
     return 'open';
 }
 
+/** Months registration data is kept after the event (privacy notice: 12 months, invoices excepted). */
+const SWPA_RETENTION_MONTHS = 12;
+
+/** End of the event (last day 23:59:59, site time zone); falls back to the registration close. 0 = unknown. */
+function swpa_event_end_ts(array $cfg): int {
+    if (!empty($cfg['end'])) {
+        return swpa_local_ts($cfg['end'] . 'T23:59') + 59;
+    }
+    return swpa_local_ts((string) ($cfg['close'] ?? ''));
+}
+
+/** From when registration data must be deleted (end + retention). 0 = unknown. */
+function swpa_event_purge_due_ts(array $cfg): int {
+    $end = swpa_event_end_ts($cfg);
+    if (!$end) {
+        return 0;
+    }
+    return (new DateTimeImmutable('@' . $end))->setTimezone(wp_timezone())->modify('+' . SWPA_RETENTION_MONTHS . ' months')->getTimestamp();
+}
+
+/** Replace the consents of an event with those of the current template (keys as in the template). */
+function swpa_event_consents_from_template(int $id): bool {
+    $cfg = swpa_event_cfg($id);
+    if (!$cfg) {
+        return false;
+    }
+    $cfg['consents'] = swpa_event_template()['consents'];
+    return (bool) swpa_event_store($id, $cfg);
+}
+
 function swpa_item(array $cfg, string $key): ?array {
     foreach ($cfg['items'] as $it) {
         if ($it['key'] === $key) {
@@ -160,6 +191,8 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'title_de' => $txt($raw['title_de'] ?? ''), 'title_en' => $txt($raw['title_en'] ?? ''),
         'open'     => preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d$/', (string) ($raw['open'] ?? '')) ? $raw['open'] : '',
         'close'    => preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d$/', (string) ($raw['close'] ?? '')) ? $raw['close'] : '',
+        'end'      => preg_match('/^\d{4}-\d\d-\d\d$/', (string) ($raw['end'] ?? '')) ? $raw['end'] : '',
+        'purged'   => (string) ($old['purged'] ?? ''),
         'active'   => !empty($raw['active']),
         'info_de'  => $area($raw['info_de'] ?? ''), 'info_en' => $area($raw['info_en'] ?? ''),
         'pay_days' => max(0, min(90, (int) ($raw['pay_days'] ?? 14))),
@@ -280,12 +313,13 @@ function swpa_event_seed_tds2027(): int {
     $cfg['title_en'] = 'Torneo di Spada 2027';
     $cfg['open'] = '2026-12-13T20:00';
     $cfg['close'] = '2027-02-05T23:59';
+    $cfg['end'] = '2027-02-07';
     $cfg['active'] = false;
     $cfg['days'][0]['de'] = 'Samstag, 6. Februar';
     $cfg['days'][0]['en'] = 'Saturday, 6 February';
     $cfg['days'][1]['de'] = 'Sonntag, 7. Februar';
     $cfg['days'][1]['en'] = 'Sunday, 7 February';
-    $cfg['privacy_url'] = 'https://schildwache-potsdam.de/datenschutzerklaerung/';
+    $cfg['privacy_url'] = 'https://schildwache-potsdam.de/datenschutzhinweise#anmeldung';
     return swpa_event_store(0, $cfg);
 }
 
