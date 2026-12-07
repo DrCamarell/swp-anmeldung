@@ -492,6 +492,25 @@ function swpa_mail_confirmation(int $id): void {
     if (!$reg || !$cfg) {
         return;
     }
+    [$subject, $body] = swpa_confirmation_content($cfg, $reg);
+    $set = swpa_settings();
+    $files = [];
+    if ($reg['data']['payment'] === 'transfer' && $reg['invoice']) {
+        $files[] = swpa_invoice_pdf_file($id);
+    }
+    $headers = ['Content-Type: text/plain; charset=UTF-8'];
+    if (is_email($set['reply_to'])) {
+        $headers[] = 'Reply-To: ' . $set['reply_to'];
+    }
+    wp_mail($reg['data']['email'], $subject, $body, $headers, array_filter($files));
+    foreach (array_filter($files) as $f) {
+        @unlink($f);
+        @rmdir(dirname($f));
+    }
+}
+
+/** Subject and text of the confirmation mail (also used for the admin preview). */
+function swpa_confirmation_content(array $cfg, array $reg): array {
     $l = $reg['lang'];
     $t = fn($de, $en) => swpa_t($l, $de, $en);
     $set = swpa_settings();
@@ -512,19 +531,7 @@ function swpa_mail_confirmation(int $id): void {
     $body .= $t("Wenn sich etwas ändert oder du absagen musst, antworte einfach auf diese E-Mail.\n\nViele Grüße\n",
                 "If anything changes or you need to cancel, just reply to this e-mail.\n\nBest regards\n")
         . ($set['signature'] !== '' ? $set['signature'] . "\n" : '') . $set['name'] . "\n";
-    $files = [];
-    if ($reg['data']['payment'] === 'transfer' && $inv) {
-        $files[] = swpa_invoice_pdf_file($id);
-    }
-    $headers = ['Content-Type: text/plain; charset=UTF-8'];
-    if (is_email($set['reply_to'])) {
-        $headers[] = 'Reply-To: ' . $set['reply_to'];
-    }
-    wp_mail($reg['data']['email'], $t("Anmeldung $title", "Registration $title") . ($inv ? " ({$inv['number']})" : ''), $body, $headers, array_filter($files));
-    foreach (array_filter($files) as $f) {
-        @unlink($f);
-        @rmdir(dirname($f));
-    }
+    return [$t("Anmeldung $title", "Registration $title") . ($inv ? " ({$inv['number']})" : ''), $body];
 }
 
 function swpa_mail_admin(int $id): void {

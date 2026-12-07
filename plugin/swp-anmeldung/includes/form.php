@@ -12,7 +12,8 @@ add_action('rest_api_init', function () {
 });
 
 function swpa_shortcode($atts): string {
-    $a = shortcode_atts(['event' => '', 'lang' => 'de'], $atts);
+    $a = shortcode_atts(['event' => '', 'lang' => 'de', 'preview' => ''], $atts);
+    $preview = $a['preview'] === '1' && current_user_can(SWPA_CAP);
     $lang = swpa_lang($a['lang']);
     $t = fn($de, $en) => esc_html(swpa_t($lang, $de, $en));
     $cfg = swpa_event_by_slug((string) $a['event']);
@@ -32,7 +33,12 @@ function swpa_shortcode($atts): string {
         if (!$admin) {
             return $out;
         }
-        $out .= '<p class="swpa-preview">Vorschau für Admins – Testanmeldungen sind möglich und erscheinen im Backend.</p>';
+        if (!$preview) {
+            $out .= '<p class="swpa-preview">Nur für Admins sichtbar: Anmeldungen hier werden gespeichert und verschickt (echte Rechnungsnummer). Zum Testen besser die Vorschau unter Anmeldungen → Events benutzen.</p>';
+        }
+    }
+    if ($preview) {
+        $out .= '<p class="swpa-preview"><strong>Vorschau</strong> – Absenden prüft nur die Eingaben und zeigt die Bestätigungsmail. Es wird nichts gespeichert und keine E-Mail verschickt.</p>';
     }
     wp_enqueue_style('swpa-form', SWPA_URL . 'assets/form.css', [], SWPA_VERSION);
     wp_enqueue_script('swpa-form', SWPA_URL . 'assets/form.js', [], SWPA_VERSION, true);
@@ -46,7 +52,7 @@ function swpa_shortcode($atts): string {
     $out .= '<form class="swpa-form" novalidate data-endpoint="' . esc_url(rest_url('swpa/v1/register')) . '"'
         . (is_user_logged_in() ? ' data-nonce="' . esc_attr(wp_create_nonce('wp_rest')) . '"' : '')
         . ' data-lang="' . $lang . '" data-day-prices="' . esc_attr(wp_json_encode(array_values($cfg['day_prices'] ?? []))) . '">';
-    $out .= '<input type="hidden" name="event" value="' . esc_attr($cfg['slug']) . '"><input type="hidden" name="lang" value="' . $lang . '">';
+    $out .= ($preview ? '<input type="hidden" name="preview" value="1">' : '') . '<input type="hidden" name="event" value="' . esc_attr($cfg['slug']) . '"><input type="hidden" name="lang" value="' . $lang . '">';
     $out .= '<div class="swpa-hp" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>';
     $info = swpa_t($lang, $cfg['info_de'], $cfg['info_en']);
     if ($info !== '') {
@@ -199,6 +205,19 @@ function swpa_rest_register(WP_REST_Request $req) {
     if (swpa_event_state($cfg) !== 'open' && !current_user_can(SWPA_CAP)) {
         return new WP_REST_Response(['ok' => false, 'errors' => ['form' => swpa_t($lang, 'Die Anmeldung ist nicht geöffnet.', 'Registration is not open.')]], 403);
     }
+    if (!empty($in['preview']) && current_user_can(SWPA_CAP)) {         // admin preview: validate and show the mail, save nothing
+        [$d, $e] = swpa_reg_validate($cfg, $in, $lang);
+        if ($e) {
+            return new WP_REST_Response(['ok' => false, 'errors' => $e], 422);
+        }
+        $total = swpa_reg_total($cfg, $d['items']);
+        $reg = ['id' => 0, 'event' => $cfg['id'], 'data' => $d, 'lang' => $lang, 'total' => $total, 'type' => 'participant', 'override' => '',
+                'invoice' => $d['payment'] === 'transfer' && $total > 0 ? ['number' => swpa_settings()['prefix'] . wp_date('Y') . '-XXXX'] : null];
+        [$subject, $body] = swpa_confirmation_content($cfg, $reg);
+        return new WP_REST_Response(['ok' => true, 'preview' => true, 'total' => $total,
+            'message' => 'VORSCHAU – nichts gespeichert, keine E-Mail verschickt. So sähe die Bestätigung an ' . $d['email'] . ' aus:',
+            'mail' => "Betreff: $subject\n\n$body"], 200);
+    }
     $res = swpa_reg_create($cfg, $in, $lang);
     if (!$res['ok']) {
         return new WP_REST_Response($res, 422);
@@ -212,3 +231,37 @@ function swpa_rest_register(WP_REST_Request $req) {
             . ($reg['data']['payment'] === 'transfer' ? ' with the invoice and bank details.' : '.'));
     return new WP_REST_Response(['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total']], 200);
 }
+
+/** Admin preview of the form without a page: /?swpa_preview=<slug>&lang=de|en (theme styles, nothing is saved). */
+function swpa_preview_url(string $slug, string $lang = 'de'): string {
+    return add_query_arg(['swpa_preview' => $slug, 'lang' => $lang], home_url('/'));
+}
+
+add_action('template_redirect', function () {
+    if (!isset($_GET['swpa_preview'])) {
+        return;
+    }
+    if (!is_user_logged_in()) {
+        auth_redirect();
+    }
+    if (!current_user_can(SWPA_CAP)) {
+        wp_die('Keine Berechtigung.', 403);
+    }
+    $slug = sanitize_title(wp_unslash((string) $_GET['swpa_preview']));
+    $lang = swpa_lang($_GET['lang'] ?? 'de');
+    $cfg = swpa_event_by_slug($slug);
+    $form = swpa_shortcode(['event' => $slug, 'lang' => $lang, 'preview' => '1']);   // before wp_head so the assets are enqueued
+    nocache_headers();
+    header('X-Robots-Tag: noindex');
+    $other = swpa_preview_url($slug, $lang === 'de' ? 'en' : 'de');
+    echo '<!DOCTYPE html><html ' . get_language_attributes() . '><head><meta charset="' . esc_attr(get_bloginfo('charset')) . '">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">';
+    wp_head();
+    echo '</head><body class="swpa-preview-page"><main style="max-width:900px;margin:2rem auto;padding:0 1rem">'
+        . '<p><a href="' . esc_url(admin_url('admin.php?page=swpa-events')) . '">← Zurück zu den Events</a> · '
+        . '<a href="' . esc_url($other) . '">' . ($lang === 'de' ? 'English version' : 'Deutsche Version') . '</a></p>'
+        . '<h1>' . esc_html($cfg ? swpa_t($lang, $cfg['title_de'], $cfg['title_en']) : $slug) . '</h1>' . $form . '</main>';
+    wp_footer();
+    echo '</body></html>';
+    exit;
+});

@@ -40,10 +40,7 @@ function swpa_settings(): array {
     $defaults['prefix'] = 'SWP';
     $defaults['notify'] = 'events@schildwache-potsdam.de';
     $defaults['holder'] = 'Schildwache Potsdam e.V.';
-    $defaults['bank'] = 'VR-Bank Altenburger Land eG';
-    $defaults['iban'] = 'DE65 8306 5408 0005 2556 94';
-    $defaults['bic'] = 'GENODEF1SLR';
-    $defaults['signature'] = 'Stephan, Martin & Anna';
+    $defaults['signature'] = 'Das Orga-Team';
     $defaults['paid_mail'] = '1';
     $defaults = array_replace($defaults, SWPA_MAIL_DEFAULTS);
     $s = get_option('swpa_settings', []);

@@ -146,6 +146,29 @@ with sync_playwright() as p:
         same = lambda c: (c["items"], c["days"], c["consents"], [ (q["key"], [o["key"] for o in q["options"]]) for q in c["questions"]], c["day_prices"])
         ok("event save keeps config (keys stable)", same(tds) == same(tds2))
 
+    # admin preview: form without page, submit = dry run (nothing saved, no mail)
+    from form_test import fill_person, answer_questions, fill_billing, consents, item
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-events")
+    ok("preview button in event list", page.locator("a:has-text('Vorschau DE')").count() >= 1)
+    n_before = len(php_json(f"echo json_encode(array_values(swpa_reg_ids({EID})));"))
+    m_before = MAILS.stat().st_size
+    page.goto(f"{URL}/?swpa_preview=test&lang=de")
+    no_php_error(page, "preview page")
+    ok("preview page shows form", page.locator("form.swpa-form input[name=preview]").count() == 1)
+    fill_person(page, "Vor", "Schau", "vorschau@example.org")
+    page.locator("label.swpa-item input").first.check()
+    answer_questions(page); fill_billing(page); consents(page)
+    page.locator("form.swpa-form button[type=submit]").click()
+    page.wait_for_selector(".swpa-mailpreview", timeout=10000)
+    txt = page.locator(".swpa-mailpreview").inner_text()
+    page.screenshot(path=str(SHOTS / "admin_preview.png"), full_page=True)
+    ok("preview shows confirmation mail", "Hallo Vor" in txt and "Betreff:" in txt, txt[:200])
+    n_after = len(php_json(f"echo json_encode(array_values(swpa_reg_ids({EID})));"))
+    ok("preview saves nothing", n_after == n_before, f"{n_before}->{n_after}")
+    ok("preview sends no mail", MAILS.stat().st_size == m_before)
+    ctx2 = b.new_context(); p2 = ctx2.new_page(); p2.goto(f"{URL}/?swpa_preview=test&lang=de")
+    ok("preview needs login", "swpa-form" not in p2.content()); ctx2.close()
+
     # settings
     page.goto(f"{URL}/wp-admin/admin.php?page=swpa-settings")
     no_php_error(page, "settings")

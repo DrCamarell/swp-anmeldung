@@ -164,7 +164,9 @@ function swpa_admin_event_list(): void {
             . '<td><span class="swpa-state swpa-state-' . $cls . '">' . esc_html($label) . '</span></td>'
             . '<td><a href="' . esc_url(admin_url('admin.php?page=swpa&event=' . $e['id'])) . '">' . $n . '</a></td>'
             . '<td><a class="button" href="' . esc_url(swpa_admin_events_url(['edit' => $e['id']])) . '">Bearbeiten</a> '
-            . '<a class="button" href="' . esc_url($act('swpa_event_dup', ['id' => $e['id']])) . '">Duplizieren</a></td></tr>';
+            . '<a class="button" href="' . esc_url($act('swpa_event_dup', ['id' => $e['id']])) . '">Duplizieren</a> '
+            . '<a class="button" target="_blank" href="' . esc_url(swpa_preview_url($e['slug'], 'de')) . '">Vorschau DE</a> '
+            . '<a class="button" target="_blank" href="' . esc_url(swpa_preview_url($e['slug'], 'en')) . '">Vorschau EN</a></td></tr>';
     }
     echo '</tbody></table><p class="description">Den Shortcode in die Event-Seite einfügen (Block „Shortcode“). Klick in das Feld markiert den Text zum Kopieren.</p>';
 }

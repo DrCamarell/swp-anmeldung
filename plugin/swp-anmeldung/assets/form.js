@@ -140,6 +140,17 @@
       fetch(form.dataset.endpoint, { method: 'POST', headers: headers, body: JSON.stringify(collect()), credentials: 'same-origin' })
         .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
         .then(function (res) {
+          if (res && res.ok && res.preview) {
+            if (done) {
+              done.innerHTML = '';
+              var h = document.createElement('p'); h.textContent = res.message;
+              var pre = document.createElement('pre'); pre.className = 'swpa-mailpreview'; pre.textContent = res.mail;
+              done.appendChild(h); done.appendChild(pre);
+              done.hidden = false;
+              done.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            return;
+          }
           if (res && res.ok) {
             form.hidden = true;
             if (done) {

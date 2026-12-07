@@ -133,3 +133,5 @@ fieldset > .swpa-field.swpa-wide { margin-top: 1em; }
   .swpa-item { grid-template-columns: auto 1fr; }
   .swpa-price { grid-column: 2; }
 }
+
+.swpa-mailpreview { white-space: pre-wrap; background: #f6f7f7; border: 1px solid #ccc; padding: 1rem; font-size: .9rem; }
