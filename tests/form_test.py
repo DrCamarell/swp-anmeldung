@@ -156,7 +156,7 @@ def main():
     ok("DE registration stored once", len(r) == 1, len(r))
     if r:
         r = r[0]
-        ok("DE total 75 (2 days + buffet, rental 0)", abs(r["total"] - 75) < 0.01, r["total"])
+        ok("DE total 95 (2 days + buffet + rental 20)", abs(r["total"] - 95) < 0.01, r["total"])
         ok("DE invoice number", bool(r["invoice"]) and re.match(r"^TST\d{4}-\d{4}$", r["invoice"]["number"]), r["invoice"])
         ok("DE items 4 (SS Offen, Rapier Offen, Buffet Sa, Leihschwert)", len(r["data"]["items"]) == 4, r["data"]["items"])
         ok("DE consents photos yes", r["data"]["consents"].get("photos") == "yes", r["data"]["consents"])
