@@ -38,6 +38,17 @@ ok("details: changelog escaped", hi["info"] and "&lt;b&gt;Test" in hi["info"]["s
 lo = check("0.0.1")
 ok("lower version: no update offered", lo["resp"] is None and lo["noupd"], lo)
 
+# "Erneut prüfen" bypasses the 6 h cache (stale cached release must be replaced by the real one)
+fc = php_json(r"""
+set_site_transient('swpa_update_release', ['version' => '0.0.1', 'package' => '', 'url' => '', 'notes' => '', 'date' => ''], HOUR_IN_SECONDS);
+$cached = swpa_update_release()['version'];
+wp_set_current_user(1); $GLOBALS['current_screen'] = new class { function in_admin($a = null) { return true; } }; $_GET['force-check'] = '1';
+$r = swpa_update_release();
+echo json_encode(['cached' => $cached, 'forced' => $r['version'] ?? null]);
+""")
+ok("normal check uses cache", fc["cached"] == "0.0.1", fc)
+ok("force-check asks GitHub again", fc["forced"] not in (None, "0.0.1"), fc)
+
 php_json("delete_site_transient('swpa_update_release'); delete_site_transient('update_plugins'); echo '[]';")
 n = sum(1 for _, c in results if c)
 print(f"\n{n}/{len(results)} passed")

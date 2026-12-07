@@ -16,6 +16,8 @@ function swpa_update_release(bool $force = false): ?array {
     if ($pre !== null) {
         return $pre ?: null;
     }
+    // "Erneut prüfen" (update-core.php?force-check=1) always asks GitHub
+    $force = $force || (is_admin() && !empty($_GET['force-check']) && current_user_can('update_plugins'));
     $cached = $force ? false : get_site_transient('swpa_update_release');
     if ($cached !== false) {
         return $cached ?: null;
