@@ -18,3 +18,14 @@ cd tests && python setup_data.py   # activate plugin, test events "test" + "clos
 ## Build
 
 `python tools/build_zip.py` → `dist/swp-anmeldung-<version>.zip` (upload in WP: Plugins → Installieren → Plugin hochladen).
+
+## Release (updates in WordPress)
+
+The plugin header has `Update URI: https://github.com/DrCamarell/swp-anmeldung`; WordPress asks the latest GitHub release
+(`includes/updater.php`, public API, cached 6 h) instead of wordpress.org.
+
+1. Raise the version in `plugin/swp-anmeldung/swp-anmeldung.php` (header `Version:` and `SWPA_VERSION`), commit, push.
+2. `python tools/build_zip.py` → `dist/swp-anmeldung-<version>.zip`.
+3. On GitHub: Releases → Draft a new release → tag `v<version>` → attach the ZIP (name must stay `swp-anmeldung-<version>.zip`)
+   → short notes (shown under "Details ansehen") → Publish.
+4. In WordPress: Dashboard → Aktualisierungen → „Erneut prüfen“ (or wait up to 12 h) → update the plugin.
