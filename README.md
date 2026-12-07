@@ -26,6 +26,7 @@ The plugin header has `Update URI: https://github.com/DrCamarell/swp-anmeldung`;
 
 1. Raise the version in `plugin/swp-anmeldung/swp-anmeldung.php` (header `Version:` and `SWPA_VERSION`), commit, push.
 2. `python tools/build_zip.py` → `dist/swp-anmeldung-<version>.zip`.
-3. On GitHub: Releases → Draft a new release → tag `v<version>` → attach the ZIP (name must stay `swp-anmeldung-<version>.zip`)
+3. `gh release create v<version> dist/swp-anmeldung-<version>.zip --target main --title <version> --notes "..."`
+   (GitHub CLI, logged in as the repo owner), or on GitHub: Releases → Draft a new release → tag `v<version>` → attach the ZIP (name must stay `swp-anmeldung-<version>.zip`)
    → short notes (shown under "Details ansehen") → Publish.
 4. In WordPress: Dashboard → Aktualisierungen → „Erneut prüfen“ (or wait up to 12 h) → update the plugin.
