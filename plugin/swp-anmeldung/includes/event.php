@@ -21,6 +21,7 @@ function swpa_event_template(): array {
     $opt = fn(...$o) => array_map(fn($x) => ['key' => swpa_key(), 'de' => $x[0], 'en' => $x[1]], $o);
     return [
         'slug'     => '',
+        'abbr'     => '',   // event abbreviation in invoice numbers (e.g. TDS -> SWP-TDS2027-001)
         'title_de' => '', 'title_en' => '',
         'open'     => '', 'close' => '',
         'end'      => '',   // last event day (Y-m-d), basis for the retention period of registration data
@@ -29,6 +30,10 @@ function swpa_event_template(): array {
         'days'     => [['key' => $sa, 'de' => 'Samstag', 'en' => 'Saturday'], ['key' => $so, 'de' => 'Sonntag', 'en' => 'Sunday']],
         // ticket price by number of participation days (tournament and/or workshop): [1 day, 2 days, ...]; empty = item prices only
         'day_prices' => [40, 60],
+        // workshop only (no tournament): this percentage of the day ticket price
+        'workshop_pct' => 50,
+        // discount codes: code, label, percent and/or amount off, also on extras (buffet, rental), ticket type, max. uses (0 = unlimited)
+        'codes'    => [],
         'items'    => [
             $it('tournament', $sa, 'Seitschwert Offen', 'Sidesword Open', 0),
             $it('tournament', $sa, 'Seitschwert Damen+', 'Sidesword Women+', 0, 0, true),
@@ -46,9 +51,7 @@ function swpa_event_template(): array {
         'ddhf_label_en' => 'DDHF ranking category',
         'ddhf_help_de' => 'Laut DDHF-Regeln wählst du, in welcher Kategorie du in der Rangliste gezählt wirst; das gilt ab dem ersten Turnier für die ganze Saison. Die Wahl schränkt nicht ein, in welchen Kategorien du startest. Ergebnisse kommen nur in die DDHF-Rangliste, wenn dein Verein im DDHF ist.',
         'ddhf_help_en' => 'Under DDHF rules you choose the category you are ranked in; it applies from your first tournament for the whole season. It does not limit the categories you compete in. Results only enter the DDHF ranking if your club is a DDHF member.',
-        'ddhf'     => $opt(['DDHF-Rangliste Seitschwert Offen & Rapier Offen', 'DDHF ranking Sidesword Open & Rapier Open'],
-                           ['DDHF-Rangliste Seitschwert Damen+ & Rapier Damen+', 'DDHF ranking Sidesword Women+ & Rapier Women+'],
-                           ['Teilnahme ohne DDHF-Rangliste', 'Participation without DDHF ranking']),
+        'ddhf'     => [],   // no options = the field is not shown (PO 09.12.2026: DDHF ranking category not needed)
         'questions' => [
             ['key' => swpa_key(), 'required' => true, 'de' => 'Teilnahme am Gemeinschaftsabend am Samstag', 'en' => 'Joining the joint dinner on Saturday',
              'help_de' => 'Abhängig von Interesse und Verfügbarkeit von Locations.', 'help_en' => 'Depending on interest and location availability.',
@@ -62,8 +65,8 @@ function swpa_event_template(): array {
         'consents' => [
             // results transfer as in the DDHF Teilnahmedokument v5: acknowledgement (required) + opt-outs (optional)
             ['key' => 'ddhfhr', 'type' => 'check', 'required' => true, 'url' => 'https://ddhf.de/wp-content/uploads/2024/12/DDHF-Teilnahmedokument_v5.pdf',
-             'de' => 'Weitergabe an DDHF und HEMA Ratings: Ich nehme zur Kenntnis, dass meine Turnierergebnisse sowie mein Name, meine Nationalität und meine Vereinszugehörigkeit an den DDHF und an HEMA Ratings (www.hemaratings.com) übermittelt werden; HEMA Ratings verarbeitet sie gemäß seiner Datenschutzrichtlinie. Die Organisatoren prüfen die Daten vor der Veröffentlichung auf Richtigkeit. Ist mein Verein im DDHF, fließen meine Ergebnisse in die DDHF-Rangliste ein und meine Kategorie (Offen/Damen+) wird je Waffe für die laufende Saison festgelegt. Die Ergebnisse dürfen vom Veranstalter, den teilnehmenden Vereinen und dem DDHF veröffentlicht werden (Websites, soziale Medien).',
-             'en' => 'Transfer to the DDHF and HEMA Ratings: I acknowledge that my tournament results together with my name, nationality and club are sent to the DDHF and to HEMA Ratings (www.hemaratings.com), which processes them under its own privacy policy. The organisers check the data for accuracy before publication. If my club is a DDHF member, my results enter the DDHF ranking and my category (Open/Women+) is fixed per weapon for the current season. The results may be published by the organiser, the participating clubs and the DDHF (websites, social media).'],
+             'de' => 'Weitergabe an DDHF und HEMA Ratings: Ich nehme zur Kenntnis, dass meine Turnierergebnisse sowie mein Name, meine Nationalität und meine Vereinszugehörigkeit an den DDHF und an HEMA Ratings (www.hemaratings.com) übermittelt werden; HEMA Ratings verarbeitet sie gemäß seiner Datenschutzrichtlinie. Die Organisatoren prüfen die Daten vor der Veröffentlichung auf Richtigkeit. Die Ergebnisse dürfen vom Veranstalter, den teilnehmenden Vereinen und dem DDHF veröffentlicht werden (Websites, soziale Medien).',
+             'en' => 'Transfer to the DDHF and HEMA Ratings: I acknowledge that my tournament results together with my name, nationality and club are sent to the DDHF and to HEMA Ratings (www.hemaratings.com), which processes them under its own privacy policy. The organisers check the data for accuracy before publication. The results may be published by the organiser, the participating clubs and the DDHF (websites, social media).'],
             ['key' => 'hranon', 'type' => 'check', 'required' => false, 'url' => '',
              'de' => 'Optional: Ich wünsche die Anonymisierung meines Profils bei HEMA Ratings. Der Veranstalter stellt dafür einen Antrag bei HEMA Ratings, der auch bereits gespeicherte Daten umfasst; die Anonymisierung selbst kann er nicht durchführen oder überprüfen.',
              'en' => 'Optional: I request the anonymisation of my profile on HEMA Ratings. The organiser will submit a request to HEMA Ratings, also covering data already stored there; the organiser cannot carry out or verify the anonymisation itself.'],
@@ -188,6 +191,9 @@ function swpa_event_sanitize(array $raw, array $old): array {
     $key = fn($v) => preg_match('/^[a-z0-9]{2,16}$/', (string) $v) ? (string) $v : swpa_key();
     $cfg = [
         'slug'     => sanitize_title(wp_unslash((string) ($raw['slug'] ?? ''))),
+        'abbr'     => substr((string) preg_replace('/[^A-Z0-9]/', '', strtoupper((string) ($raw['abbr'] ?? ''))), 0, 10),
+        'workshop_pct' => max(0, min(100, (int) ($raw['workshop_pct'] ?? 100))),
+        'codes'    => [],
         'title_de' => $txt($raw['title_de'] ?? ''), 'title_en' => $txt($raw['title_en'] ?? ''),
         'open'     => preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d$/', (string) ($raw['open'] ?? '')) ? $raw['open'] : '',
         'close'    => preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d$/', (string) ($raw['close'] ?? '')) ? $raw['close'] : '',
@@ -225,6 +231,24 @@ function swpa_event_sanitize(array $raw, array $old): array {
             'women' => !empty($it['women']),
         ];
     }
+    $seen = [];
+    foreach ((array) ($raw['codes'] ?? []) as $c) {
+        $code = swpa_code_norm((string) ($c['code'] ?? ''));
+        if ($code === '' || isset($seen[$code])) {
+            continue;
+        }
+        $seen[$code] = true;
+        $cfg['codes'][] = [
+            'key'    => $key($c['key'] ?? ''),
+            'code'   => $code,
+            'label'  => $txt($c['label'] ?? ''),
+            'pct'    => max(0, min(100, (float) str_replace(',', '.', (string) ($c['pct'] ?? 0)))),
+            'amount' => round(max(0, (float) str_replace(',', '.', (string) ($c['amount'] ?? 0))), 2),
+            'extras' => !empty($c['extras']),
+            'type'   => isset(SWPA_TYPES[$c['type'] ?? '']) ? $c['type'] : 'participant',
+            'max'    => max(0, (int) ($c['max'] ?? 0)),
+        ];
+    }
     foreach ((array) ($raw['ddhf'] ?? []) as $d) {
         if (trim((string) ($d['de'] ?? '')) !== '') {
             $cfg['ddhf'][] = ['key' => $key($d['key'] ?? ''), 'de' => $txt($d['de']), 'en' => $txt($d['en'] ?? '')];
@@ -254,6 +278,26 @@ function swpa_event_sanitize(array $raw, array $old): array {
         $cfg['payments'] = ['transfer'];
     }
     return $cfg;
+}
+
+/** Discount code as typed: upper case, without spaces, A-Z 0-9 - _ only. */
+function swpa_code_norm(string $code): string {
+    return substr((string) preg_replace('/[^A-Z0-9_-]/', '', strtoupper($code)), 0, 32);
+}
+
+function swpa_event_code(array $cfg, string $code): ?array {
+    $code = swpa_code_norm($code);
+    foreach ($cfg['codes'] ?? [] as $c) {
+        if ($code !== '' && $c['code'] === $code) {
+            return $c;
+        }
+    }
+    return null;
+}
+
+/** Percentage of the day ticket for workshop-only registrations (older events without the setting: 50). */
+function swpa_workshop_pct(array $cfg): float {
+    return (float) ($cfg['workshop_pct'] ?? 50);
 }
 
 /** Options of a question in an (old) configuration. */
@@ -309,6 +353,7 @@ function swpa_event_seed_tds2027(): int {
     }
     $cfg = swpa_event_template();
     $cfg['slug'] = 'tds-2027';
+    $cfg['abbr'] = 'TDS';
     $cfg['title_de'] = 'Torneo di Spada 2027';
     $cfg['title_en'] = 'Torneo di Spada 2027';
     $cfg['open'] = '2026-12-13T20:00';

@@ -374,6 +374,7 @@ function swpa_admin_edit_page(): void {
         echo '<option value="' . $k . '"' . selected($reg['type'] ?? 'participant', $k, false) . '>' . esc_html($l) . '</option>';
     }
     echo '</select></label>';
+    echo '<label><span>Rabattcode (leer = keiner)</span><input type="text" name="code" value="' . esc_attr((string) ($d['discount']['code'] ?? '')) . '" style="text-transform:uppercase"></label>';
     echo '<label><span>Preis manuell (€, leer = automatisch)</span><input type="text" name="override" value="' . esc_attr((string) ($reg['override'] ?? '')) . '" placeholder="automatisch"></label>';
     echo '<label><span>Status</span><select name="status">';
     foreach (SWPA_STATUS as $k => $l) {
@@ -557,7 +558,7 @@ add_action('admin_post_swpa_csv', function () {
     foreach ($cfg['consents'] as $c) {
         $head[] = 'Zustimmung: ' . mb_strimwidth($c['de'], 0, 40, '…');
     }
-    array_push($head, 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache');
+    array_push($head, 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache');
     $rows = [$head];
     foreach (swpa_reg_ids($cfg['id']) as $id) {
         $r = swpa_reg_get($id);
@@ -574,7 +575,7 @@ add_action('admin_post_swpa_csv', function () {
         foreach ($cfg['consents'] as $c) {
             $row[] = ['yes' => 'ja', 'no' => 'nein'][$d['consents'][$c['key']] ?? ''] ?? '';
         }
-        array_push($row, ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung', number_format($r['total'], 2, ',', ''),
+        array_push($row, $d['discount']['code'] ?? '', ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung', number_format($r['total'], 2, ',', ''),
                    $r['paid'] ? 'ja' : 'nein', $r['checkin'] ? 'ja' : 'nein', $d['bill_name'] ?? '', $d['bill_street'] ?? '',
                    $d['bill_zip'] ?? '', $d['bill_city'] ?? '', $d['bill_country'] ?? '', $d['note'] ?? '', $r['admin_note'], $r['lang']);
         $rows[] = $row;
@@ -750,8 +751,11 @@ add_action('admin_post_swpa_mail_send', function () {
 function swpa_admin_settings_page(): void {
     swpa_admin_check();
     $s = swpa_settings();
+    wp_enqueue_media();
     echo '<div class="wrap swpa-admin"><h1>Einstellungen</h1>';
     swpa_admin_notice();
+    echo '<p><a class="button" target="_blank" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=swpa_sample_pdf'), 'swpa_sample_pdf'))
+        . '">Muster-Rechnung (PDF) ansehen</a> <span class="description">zeigt den Briefkopf mit den gespeicherten Einstellungen (Beispieldaten, nichts wird gespeichert).</span></p>';
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="swpa-settings">';
     wp_nonce_field('swpa_settings');
     echo '<input type="hidden" name="action" value="swpa_settings"><table class="form-table">';
@@ -764,13 +768,48 @@ function swpa_admin_settings_page(): void {
             }
         } elseif ($type === 'checkbox') {
             echo '<label><input id="swpa-' . $k . '" type="checkbox" name="' . $k . '" value="1"' . checked($s[$k], '1', false) . '> ja</label>';
+        } elseif ($type === 'media') {
+            $img = (int) $s[$k] ? wp_get_attachment_image_url((int) $s[$k], 'medium') : '';
+            echo '<div class="swpa-media"><input id="swpa-' . $k . '" type="hidden" name="' . $k . '" value="' . esc_attr($s[$k]) . '">'
+                . '<img src="' . esc_url((string) $img) . '" alt="" style="max-height:60px;max-width:300px;vertical-align:middle;margin-right:8px' . ($img ? '' : ';display:none') . '">'
+                . '<button type="button" class="button swpa-media-pick">Bild wählen</button> <button type="button" class="button-link swpa-media-clear">entfernen</button>'
+                . '<p class="description">PNG oder JPG aus der Mediathek.</p></div>';
         } else {
             echo '<input id="swpa-' . $k . '" type="' . ($type === 'email' ? 'email' : 'text') . '" name="' . $k . '" value="' . esc_attr($s[$k]) . '" class="regular-text">';
         }
         echo '</td></tr>';
     }
     echo '</table><p><button class="button button-primary">Speichern</button></p></form></div>';
+    ?>
+<script>
+document.querySelectorAll('.swpa-media').forEach(function (box) {
+  var input = box.querySelector('input'), img = box.querySelector('img');
+  box.querySelector('.swpa-media-pick').addEventListener('click', function () {
+    var frame = wp.media({ title: 'Bild wählen', library: { type: ['image/png', 'image/jpeg'] }, multiple: false });
+    frame.on('select', function () {
+      var a = frame.state().get('selection').first().toJSON();
+      input.value = a.id;
+      img.src = (a.sizes && a.sizes.medium ? a.sizes.medium.url : a.url);
+      img.style.display = '';
+    });
+    frame.open();
+  });
+  box.querySelector('.swpa-media-clear').addEventListener('click', function () { input.value = ''; img.style.display = 'none'; });
+});
+</script>
+<?php
 }
+
+add_action('admin_post_swpa_sample_pdf', function () {
+    swpa_admin_check();
+    check_admin_referer('swpa_sample_pdf');
+    $pdf = swpa_invoice_sample_pdf();
+    nocache_headers();
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: inline; filename="Muster-Rechnung.pdf"');
+    echo $pdf;
+    exit;
+});
 
 add_action('admin_post_swpa_settings', function () {
     swpa_admin_check();

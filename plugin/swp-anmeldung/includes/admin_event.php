@@ -271,6 +271,10 @@ function swpa_admin_event_form(array $cfg): void {
     echo '<h2>Allgemein</h2><table class="form-table"><tbody>'
         . '<tr><th>Kurzname (für den Shortcode)</th><td><input type="text" name="cfg[slug]" value="' . $v('slug') . '" pattern="[a-z0-9-]+" required>'
         . '<p class="description">Nur Kleinbuchstaben, Ziffern und Bindestriche, z.B. <code>tds-2027</code>. Shortcode: <code>[swp_anmeldung event="' . esc_html($cfg['slug']) . '" lang="de"]</code> bzw. <code>lang="en"</code>.</p></td></tr>'
+        . '<tr><th>Kürzel für Rechnungsnummern</th><td><input type="text" name="cfg[abbr]" value="' . $v('abbr') . '" maxlength="10" pattern="[A-Za-z0-9]*" class="small-text" style="width:8em" placeholder="TDS">'
+        . '<p class="description">Großbuchstaben/Ziffern, z.B. <code>TDS</code> oder <code>SOTR</code>. Nächste Rechnungsnummer: <code>' . esc_html(swpa_invoice_number_example($cfg)) . '</code> '
+        . '(Jahr = Jahr des letzten Eventtags; fortlaufend je Kürzel und Jahr). Leer = <code>' . esc_html(swpa_invoice_number_example(null)) . '</code>. '
+        . 'Nach den ersten Rechnungen nicht mehr ändern.</p></td></tr>'
         . '<tr><th>Titel Deutsch / Englisch</th><td>' . $in('cfg[title_de]', $cfg['title_de'], 'class="regular-text" required') . ' ' . $in('cfg[title_en]', $cfg['title_en'], 'class="regular-text"') . '</td></tr>'
         . '<tr><th>Anmeldung aktiv</th><td><label>' . $chk('cfg[active]', $cfg['active']) . ' Formular ist (im Anmeldezeitraum) für alle sichtbar</label>'
         . '<p class="description">Inaktiv sehen nur Admins das Formular (Vorschau, Testanmeldungen möglich).</p></td></tr>'
@@ -280,6 +284,8 @@ function swpa_admin_event_form(array $cfg): void {
         . '<p class="description">Ab diesem Tag läuft die Speicherfrist der Anmeldedaten (' . SWPA_RETENTION_MONTHS . ' Monate). Leer = Anmeldeschluss zählt.</p></td></tr>'
         . '<tr><th>Ticketpreise nach Tagen</th><td><input type="text" name="cfg[day_prices]" value="' . esc_attr(implode('; ', array_map(fn($p) => rtrim(rtrim(number_format((float) $p, 2, ',', ''), '0'), ','), $cfg['day_prices'] ?? []))) . '" placeholder="40; 60">'
         . '<p class="description">Preis für 1 Tag; 2 Tage; … mit Turnier- und/oder Workshopteilnahme, getrennt durch Semikolon (z.B. <code>40; 60</code>). Leer = es zählen nur die Preise der einzelnen Positionen. Buffet und Leihwaffen kommen immer extra dazu.</p></td></tr>'
+        . '<tr><th>Nur Workshop (ohne Turnier)</th><td><input type="number" min="0" max="100" name="cfg[workshop_pct]" value="' . esc_attr((string) swpa_workshop_pct($cfg)) . '" class="small-text"> % des Ticketpreises'
+        . '<p class="description">Gilt, wenn jemand Workshops bucht, aber kein Turnier. 100 = kein Nachlass.</p></td></tr>'
         . '<tr><th>Zahlungsarten</th><td>';
     foreach (SWPA_PAYMENTS as $k => [$de]) {
         echo '<label style="margin-right:1.5em"><input type="checkbox" name="cfg[payments][]" value="' . esc_attr($k) . '"' . checked(in_array($k, $cfg['payments'], true), true, false) . '> ' . esc_html($de) . '</label>';
@@ -331,6 +337,30 @@ function swpa_admin_event_form(array $cfg): void {
     ], $cfg['items'], ['key' => '', 'group' => 'tournament', 'day' => '', 'de' => '', 'en' => '', 'price' => 0, 'cap' => 0, 'women' => false],
         'Turniere und Workshops mit Preis 0 sind im Tagesticket enthalten. Plätze 0 = unbegrenzt. Leihwaffen gibt es nur zusammen mit einem Turnier am selben Tag. Zeilen ohne deutschen Text werden beim Speichern entfernt.',
         fn($r) => $usage['items'][$r['key'] ?? ''] ?? 0);
+
+    // discount codes
+    $typeSel = function ($r, $p) {
+        $h = '<select name="' . $p . '[type]">';
+        foreach (SWPA_TYPES as $k => $l) {
+            $h .= '<option value="' . esc_attr($k) . '"' . selected($r['type'] ?? 'participant', $k, false) . '>' . esc_html($l) . '</option>';
+        }
+        return $h . '</select>';
+    };
+    $num = fn($name, $val) => '<input type="text" inputmode="decimal" class="swpa-num" name="' . esc_attr($name) . '" value="' . esc_attr(str_replace('.', ',', (string) $val)) . '">';
+    swpa_admin_repeater('codes', 'Rabattcodes (z.B. für die Orga)', [
+        ['Code', fn($r, $p) => $hid($r, $p) . $in("{$p}[code]", $r['code'] ?? '', 'placeholder="ORGA27" style="text-transform:uppercase"')],
+        ['Bezeichnung (Rechnung)', fn($r, $p) => $in("{$p}[label]", $r['label'] ?? '', 'placeholder="Orga"')],
+        ['Rabatt %', fn($r, $p) => $num("{$p}[pct]", $r['pct'] ?? 0)],
+        ['Rabatt €', fn($r, $p) => $num("{$p}[amount]", $r['amount'] ?? 0)],
+        ['auch Extras', fn($r, $p) => $chk("{$p}[extras]", $r['extras'] ?? false)],
+        ['Ticketart', $typeSel],
+        ['max. Nutzungen', fn($r, $p) => '<input type="number" min="0" class="swpa-num" name="' . $p . '[max]" value="' . (int) ($r['max'] ?? 0) . '" title="0 = unbegrenzt">'],
+    ], $cfg['codes'] ?? [], ['key' => '', 'code' => '', 'label' => '', 'pct' => 0, 'amount' => 0, 'extras' => false, 'type' => 'participant', 'max' => 0],
+        'Wer im Formular einen Code eingibt, bekommt den Rabatt aufs Ticket (Tagesticket, Turniere, Workshops); mit „auch Extras“ auch auf Buffet und Leihwaffe. '
+        . 'Rabatt % und € lassen sich kombinieren; der Betrag wird nie negativ. 100 % = Ticket kostenlos. Die Ticketart ordnet die Anmeldung zu (z.B. Orga). '
+        . 'Max. Nutzungen 0 = unbegrenzt; stornierte Anmeldungen zählen nicht. Codes werden ohne Leerzeichen in Großbuchstaben gespeichert. '
+        . 'Das Formularfeld erscheint nur, wenn es mindestens einen Code gibt.',
+        fn($r) => ($r['code'] ?? '') !== '' ? swpa_code_uses($id, $r['code']) : 0);
 
     // DDHF
     echo '<h2>DDHF-Ranglisten-Kategorie</h2><table class="form-table"><tbody>'

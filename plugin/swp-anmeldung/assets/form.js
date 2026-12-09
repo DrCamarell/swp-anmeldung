@@ -13,6 +13,8 @@
     var T = function (de, en) { return lang === 'en' ? en : de; };
     var dayPrices = [];
     try { dayPrices = JSON.parse(form.dataset.dayPrices || '[]'); } catch (e) { dayPrices = []; }
+    var workshopPct = form.dataset.workshopPct !== undefined ? Number(form.dataset.workshopPct) : 100;
+    var codeEl = form.elements.code;
     var items = Array.prototype.slice.call(form.querySelectorAll('input[name="items[]"]'));
     var totalEl = form.querySelector('[data-total]');
     var errBox = form.querySelector('.swpa-errors');
@@ -35,10 +37,15 @@
         cb.closest('label').classList.toggle('swpa-off', !ok);
       });
       var n = Object.keys(days).length;
-      if (n > 0 && dayPrices.length) sum += Number(dayPrices[Math.min(n, dayPrices.length) - 1]) || 0;
+      if (n > 0 && dayPrices.length) {
+        var ticket = Number(dayPrices[Math.min(n, dayPrices.length) - 1]) || 0;
+        if (!Object.keys(tourDays).length) ticket = Math.round(ticket * workshopPct) / 100;   // workshop only
+        sum += ticket;
+      }
       items.forEach(function (cb) { if (cb.checked) sum += Number(cb.dataset.price) || 0; });
       items.forEach(function (cb) { cb.closest('label').classList.toggle('swpa-on', cb.checked); });
-      if (totalEl) totalEl.textContent = money(sum, lang);
+      if (totalEl) totalEl.textContent = money(sum, lang)
+        + (codeEl && codeEl.value.trim() ? T(' (vor Rabatt)', ' (before discount)') : '');
     }
 
     // billing name follows "first last" until the user edits it
@@ -52,6 +59,7 @@
     if (last) last.addEventListener('input', syncBill);
 
     form.addEventListener('change', update);
+    if (codeEl) codeEl.addEventListener('input', update);
     // clear the error marker of a field as soon as it is edited
     function unmark(ev) {
       var box = ev.target && ev.target.closest ? boxOf(ev.target) : null;

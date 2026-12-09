@@ -13,7 +13,17 @@ const SWPA_SETTING_FIELDS = [
     'bank'     => ['Bank', 'text'],
     'iban'     => ['IBAN', 'text'],
     'bic'      => ['BIC', 'text'],
-    'prefix'   => ['Präfix Rechnungsnummer (+ Jahr, z.B. SWP → SWP2027-0001)', 'text'],
+    'prefix'   => ['Präfix Rechnungsnummer (mit Event-Kürzel: SWP → SWP-TDS2027-001, ohne: SWP2027-0001)', 'text'],
+    'email'    => ['Kontakt-E-Mail (Briefkopf, Spalte Postanschrift)', 'text'],
+    'letter_lines' => ['Briefkopf: Zeilen unter dem Vereinsnamen (z.B. Untertitel, Website)', 'textarea'],
+    'img_lettering' => ['Briefkopf: Schriftzug als Bild (ersetzt den Vereinsnamen; optional)', 'media'],
+    'img_logo1' => ['Briefkopf: Logo 1 (oben rechts)', 'media'],
+    'img_logo2' => ['Briefkopf: Logo 2 (ganz rechts; optional)', 'media'],
+    'img_background' => ['Briefkopf: Hintergrundbild (schon blass, z.B. JPG; optional)', 'media'],
+    'signer'   => ['Rechnung: Gruß-Unterschrift (je Zeile: Name, Funktion …; leer = Vereinsname)', 'textarea'],
+    'footer_cols' => ['Fußzeile: weitere Spalten zwischen Postanschrift und Bank (Spalten durch eine Zeile -- trennen, erste Zeile = Name)', 'textarea'],
+    'footer_line' => ['Fußzeile: Zeile darunter (z.B. Registereintrag)', 'text'],
+    'img_footer' => ['Fußzeile: Logoleiste als ein Bild (volle Breite; optional)', 'media'],
     'notify'   => ['Benachrichtigung bei neuer Anmeldung an', 'email'],
     'reply_to' => ['Antwortadresse für Teilnehmer-Mails', 'email'],
     'signature' => ['Gruß / Unterschrift unter allen Mails ({signatur})', 'text'],
@@ -56,9 +66,17 @@ function swpa_settings_save(array $raw): void {
             'textarea' => sanitize_textarea_field($v),
             'mailbody' => sanitize_textarea_field($v),
             'checkbox' => $v !== '' ? '1' : '0',
+            'media'    => (string) absint($v),
             default    => sanitize_text_field($v),
         };
     }
     $s['prefix'] = preg_replace('/[^A-Z0-9]/', '', strtoupper($s['prefix'])) ?: 'SWP';
     update_option('swpa_settings', $s, false);
+}
+
+/** Local file of an image setting (attachment id) if it is a PNG/JPEG FPDF can embed, else ''. */
+function swpa_settings_image(array $s, string $key): string {
+    $id = (int) ($s[$key] ?? 0);
+    $f = $id ? (string) get_attached_file($id) : '';
+    return $f !== '' && is_readable($f) && preg_match('/\.(png|jpe?g)$/i', $f) ? $f : '';
 }

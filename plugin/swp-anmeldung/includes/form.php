@@ -51,7 +51,7 @@ function swpa_shortcode($atts): string {
 
     $out .= '<form class="swpa-form" novalidate data-endpoint="' . esc_url(rest_url('swpa/v1/register')) . '"'
         . (is_user_logged_in() ? ' data-nonce="' . esc_attr(wp_create_nonce('wp_rest')) . '"' : '')
-        . ' data-lang="' . $lang . '" data-day-prices="' . esc_attr(wp_json_encode(array_values($cfg['day_prices'] ?? []))) . '">';
+        . ' data-lang="' . $lang . '" data-day-prices="' . esc_attr(wp_json_encode(array_values($cfg['day_prices'] ?? []))) . '" data-workshop-pct="' . esc_attr((string) swpa_workshop_pct($cfg)) . '">';
     $out .= ($preview ? '<input type="hidden" name="preview" value="1">' : '') . '<input type="hidden" name="event" value="' . esc_attr($cfg['slug']) . '"><input type="hidden" name="lang" value="' . $lang . '">';
     $out .= '<div class="swpa-hp" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>';
     $info = swpa_t($lang, $cfg['info_de'], $cfg['info_en']);
@@ -88,7 +88,11 @@ function swpa_shortcode($atts): string {
             $parts[] = ($i === 0 ? $t('1 Tag', '1 day') : ($i + 1) . ' ' . $t('Tage', 'days')) . ': ' . swpa_money((float) $p, $lang);
         }
         $out .= '<p class="swpa-hint">' . $t('Ticket mit Turnier- und/oder Workshopteilnahme', 'Ticket with tournament and/or workshop participation')
-            . ' – ' . esc_html(implode(', ', $parts)) . '. ' . $t('Besucher/innen zahlen nichts.', 'Spectators are free.') . '</p>';
+            . ' – ' . esc_html(implode(', ', $parts)) . '. '
+            . (swpa_workshop_pct($cfg) < 100 ? esc_html(swpa_t($lang, 'Nur Workshop (ohne Turnier): ', 'Workshop only (no tournament): ')
+                . rtrim(rtrim(number_format(swpa_workshop_pct($cfg), 1, $lang === 'en' ? '.' : ',', ''), '0'), '.,') . ' % '
+                . swpa_t($lang, 'davon', 'of that')) . '. ' : '')
+            . $t('Besucher/innen zahlen nichts.', 'Spectators are free.') . '</p>';
     }
     $days = $cfg['days'];
     $days[] = ['key' => '', 'de' => 'Weitere', 'en' => 'More'];
@@ -152,6 +156,10 @@ function swpa_shortcode($atts): string {
         $out .= '<label class="swpa-radio"><input type="radio" name="payment" value="' . $p . '"' . ($i === 0 ? ' checked' : '') . '> '
             . esc_html(swpa_t($lang, ...SWPA_PAYMENTS[$p])) . '</label>';
     }
+    if (!empty($cfg['codes'])) {
+        $out .= $f('code', $t('Rabattcode (optional)', 'Discount code (optional)'), 'text', false, 'maxlength="32" autocomplete="off" class="swpa-code"',
+            $t('Der Rabatt wird beim Absenden geprüft und in Bestätigung und Rechnung abgezogen.', 'The discount is checked on submission and deducted in the confirmation and invoice.'));
+    }
     $out .= '<label class="swpa-field swpa-wide"><span>' . $t('Anmerkung (optional)', 'Note (optional)') . '</span><textarea name="note" rows="3" maxlength="1000"></textarea></label>';
     $out .= '</fieldset>';
 
@@ -210,9 +218,9 @@ function swpa_rest_register(WP_REST_Request $req) {
         if ($e) {
             return new WP_REST_Response(['ok' => false, 'errors' => $e], 422);
         }
-        $total = swpa_reg_total($cfg, $d['items']);
+        $total = swpa_reg_total($cfg, $d['items'], $d['discount']);
         $reg = ['id' => 0, 'event' => $cfg['id'], 'data' => $d, 'lang' => $lang, 'total' => $total, 'type' => 'participant', 'override' => '',
-                'invoice' => $d['payment'] === 'transfer' && $total > 0 ? ['number' => swpa_settings()['prefix'] . wp_date('Y') . '-XXXX'] : null];
+                'invoice' => $d['payment'] === 'transfer' && $total > 0 ? ['number' => swpa_invoice_number_example($cfg)] : null];
         [$subject, $body] = swpa_confirmation_content($cfg, $reg);
         return new WP_REST_Response(['ok' => true, 'preview' => true, 'total' => $total,
             'message' => 'VORSCHAU – nichts gespeichert, keine E-Mail verschickt. So sähe die Bestätigung an ' . $d['email'] . ' aus:',
@@ -229,6 +237,7 @@ function swpa_rest_register(WP_REST_Request $req) {
             . ($reg['data']['payment'] === 'transfer' ? ' mit der Rechnung und den Überweisungsdaten.' : '.'),
         "Thank you, {$reg['data']['first']}! Your registration has been received. You will get a confirmation e-mail at {$reg['data']['email']}"
             . ($reg['data']['payment'] === 'transfer' ? ' with the invoice and bank details.' : '.'));
+    $msg .= ' ' . swpa_t($lang, 'Betrag: ', 'Amount: ') . swpa_money((float) $res['total'], $lang);
     return new WP_REST_Response(['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total']], 200);
 }
 

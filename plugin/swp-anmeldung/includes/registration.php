@@ -16,8 +16,17 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
         'note' => mb_substr(trim(sanitize_textarea_field((string) ($in['note'] ?? ''))), 0, 1000),
         'bill_name' => $s('bill_name'), 'bill_street' => $s('bill_street'), 'bill_zip' => $s('bill_zip', 12),
         'bill_city' => $s('bill_city'), 'bill_country' => $s('bill_country', 60),
-        'payment' => $s('payment', 16), 'items' => [], 'answers' => [], 'consents' => [],
+        'payment' => $s('payment', 16), 'items' => [], 'answers' => [], 'consents' => [], 'discount' => null,
     ];
+    $code = swpa_code_norm((string) ($in['code'] ?? ''));
+    if ($code !== '') {
+        $c = swpa_event_code($cfg, $code);
+        if ($c) {
+            $d['discount'] = array_intersect_key($c, array_flip(['code', 'label', 'pct', 'amount', 'extras', 'type', 'max']));
+        } else {
+            $e['code'] = $t('Der Rabattcode ist ungültig.', 'The discount code is not valid.');
+        }
+    }
     foreach (['first' => ['Vorname', 'First name'], 'last' => ['Nachname', 'Last name'], 'nationality' => ['Nationalität', 'Nationality'],
               'club' => ['Verein', 'Club'], 'bill_name' => ['Rechnungsname', 'Billing name'], 'bill_street' => ['Straße', 'Street'],
               'bill_zip' => ['PLZ', 'Postcode'], 'bill_city' => ['Ort', 'City'], 'bill_country' => ['Land', 'Country']] as $k => $l) {
@@ -112,13 +121,65 @@ function swpa_ticket_price(array $cfg, int $n): float {
     return (float) $p[min($n, count($p)) - 1];
 }
 
-function swpa_reg_total(array $cfg, array $items): float {
-    $sum = swpa_ticket_price($cfg, count(swpa_reg_days($cfg, $items)));
+/** Workshop only: participation days but no tournament. */
+function swpa_reg_workshop_only(array $cfg, array $items): bool {
     foreach ($items as $k) {
         $it = swpa_item($cfg, $k);
-        $sum += $it ? (float) $it['price'] : 0;
+        if ($it && $it['group'] === 'tournament') {
+            return false;
+        }
     }
-    return round($sum, 2);
+    return (bool) swpa_reg_days($cfg, $items);
+}
+
+/** Day ticket price of a selection (workshop only: reduced by the event's percentage). */
+function swpa_reg_ticket(array $cfg, array $items): float {
+    $p = swpa_ticket_price($cfg, count(swpa_reg_days($cfg, $items)));
+    return swpa_reg_workshop_only($cfg, $items) ? round($p * swpa_workshop_pct($cfg) / 100, 2) : $p;
+}
+
+/**
+ * Price parts: ticket (day ticket + tournament/workshop items), extras (buffet, rental, other), discount, total.
+ * A discount code takes its percentage of the ticket (and of the extras if the code says so) plus its fixed amount, at most that base.
+ */
+function swpa_reg_price(array $cfg, array $items, ?array $disc = null): array {
+    $ticket = swpa_reg_ticket($cfg, $items);
+    $extras = 0.0;
+    foreach ($items as $k) {
+        $it = swpa_item($cfg, $k);
+        if (!$it) {
+            continue;
+        }
+        if (in_array($it['group'], ['tournament', 'workshop'], true)) {
+            $ticket += (float) $it['price'];
+        } else {
+            $extras += (float) $it['price'];
+        }
+    }
+    $discount = 0.0;
+    if ($disc) {
+        $base = $ticket + (!empty($disc['extras']) ? $extras : 0);
+        $discount = round(min($base, $base * (float) $disc['pct'] / 100 + (float) $disc['amount']), 2);
+    }
+    return ['ticket' => round($ticket, 2), 'extras' => round($extras, 2), 'discount' => $discount,
+            'total' => round($ticket + $extras - $discount, 2)];
+}
+
+function swpa_reg_total(array $cfg, array $items, ?array $disc = null): float {
+    return swpa_reg_price($cfg, $items, $disc)['total'];
+}
+
+/** Active registrations of an event that used a discount code. */
+function swpa_code_uses(int $event_id, string $code): int {
+    $n = 0;
+    foreach (swpa_reg_ids($event_id) as $id) {
+        if (get_post_meta($id, '_swpa_status', true) === 'cancelled') {
+            continue;
+        }
+        $data = get_post_meta($id, '_swpa_data', true);
+        $n += ($data['discount']['code'] ?? '') === $code ? 1 : 0;
+    }
+    return $n;
 }
 
 /** Number of active registrations per item key for one event. */
@@ -195,14 +256,21 @@ function swpa_reg_create(array $cfg, array $in, string $lang): array {
                     "„{$it['de']}“ ist leider ausgebucht.", '"' . swpa_t('en', $it['de'], $it['en']) . '" is fully booked.')]];
             }
         }
+        $disc = $d['discount'];
+        if ($disc && $disc['max'] > 0 && swpa_code_uses($cfg['id'], $disc['code']) >= $disc['max']) {
+            return ['ok' => false, 'errors' => ['code' => swpa_t($lang, 'Der Rabattcode ist schon aufgebraucht.', 'The discount code has already been used up.')]];
+        }
         $id = wp_insert_post(['post_type' => 'swpa_reg', 'post_status' => 'publish',
                               'post_title' => "{$d['last']}, {$d['first']}"], true);
         if (is_wp_error($id)) {
             return ['ok' => false, 'errors' => ['form' => 'Speichern fehlgeschlagen / saving failed']];
         }
-        $total = swpa_reg_total($cfg, $d['items']);
+        $total = swpa_reg_total($cfg, $d['items'], $disc);
         update_post_meta($id, '_swpa_event', $cfg['id']);
         update_post_meta($id, '_swpa_data', $d);
+        if ($disc && ($disc['type'] ?? 'participant') !== 'participant') {
+            update_post_meta($id, '_swpa_type', $disc['type']);
+        }
         update_post_meta($id, '_swpa_lang', $lang);
         update_post_meta($id, '_swpa_total', $total);
         update_post_meta($id, '_swpa_status', 'registered');
@@ -223,9 +291,16 @@ function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
     $days = swpa_reg_days($cfg, $items);
     if ($days && !empty($cfg['day_prices'])) {
         $names = implode(', ', array_map(fn($k) => swpa_t($lang, swpa_day($cfg, $k)['de'], swpa_day($cfg, $k)['en']), $days));
-        $out[] = ['label' => count($days) === 1 ? swpa_t($lang, "Tagesticket $names (Turnier und/oder Workshop)", "Day ticket $names (tournament and/or workshop)")
-                                                : swpa_t($lang, count($days) . " Tage: $names (Turnier und/oder Workshop)", count($days) . " days: $names (tournament and/or workshop)"),
-                  'price' => swpa_ticket_price($cfg, count($days))];
+        $n = count($days);
+        if (swpa_reg_workshop_only($cfg, $items)) {
+            $pct = rtrim(rtrim(number_format(swpa_workshop_pct($cfg), 1, $lang === 'en' ? '.' : ',', ''), '0'), '.,');
+            $label = $n === 1 ? swpa_t($lang, "Workshopticket $names (nur Workshop, $pct % des Tagestickets)", "Workshop ticket $names (workshop only, $pct % of the day ticket)")
+                              : swpa_t($lang, "Workshopticket $n Tage: $names (nur Workshop, $pct % des Tickets)", "Workshop ticket $n days: $names (workshop only, $pct % of the ticket)");
+        } else {
+            $label = $n === 1 ? swpa_t($lang, "Tagesticket $names (Turnier und/oder Workshop)", "Day ticket $names (tournament and/or workshop)")
+                              : swpa_t($lang, "$n Tage: $names (Turnier und/oder Workshop)", "$n days: $names (tournament and/or workshop)");
+        }
+        $out[] = ['label' => $label, 'price' => swpa_reg_ticket($cfg, $items)];
     }
     foreach ($items as $k) {
         $it = swpa_item($cfg, $k);
@@ -241,6 +316,13 @@ function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
         $inTicket = $it['price'] <= 0 && in_array($it['group'], ['tournament', 'workshop'], true) && !empty($cfg['day_prices']);
         $out[] = ['label' => $label, 'price' => $inTicket ? null : (float) $it['price']];
     }
+    $disc = $reg['data']['discount'] ?? null;
+    if ($disc) {
+        $off = swpa_reg_price($cfg, $items, $disc)['discount'];
+        if ($off >= 0.01) {
+            $out[] = ['label' => swpa_t($lang, 'Rabatt', 'Discount') . ' (' . ($disc['label'] !== '' ? $disc['label'] . ', ' : '') . $disc['code'] . ')', 'price' => -$off];
+        }
+    }
     // free ticket types / manual price: one line that brings the lines to the stored total
     $sum = array_sum(array_map(fn($l) => (float) $l['price'], $out));
     $diff = round((float) $reg['total'] - $sum, 2);
@@ -254,12 +336,16 @@ function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
     return $out;
 }
 
-/** Total for a registration: participants pay the calculated price, other ticket types are free; a manual price (override) wins. */
-function swpa_reg_compute_total(array $cfg, array $items, string $type, $override): float {
+/**
+ * Total for a registration: participants (and anyone who used a discount code) pay the calculated price minus the discount,
+ * other ticket types are free; a manual price (override) wins.
+ */
+function swpa_reg_compute_total(array $cfg, array $data, string $type, $override): float {
     if ($override !== '' && $override !== null) {
         return round(max(0, (float) $override), 2);
     }
-    return $type === 'participant' ? swpa_reg_total($cfg, $items) : 0.0;
+    $disc = $data['discount'] ?? null;
+    return $type === 'participant' || $disc ? swpa_reg_total($cfg, $data['items'] ?? [], $disc) : 0.0;
 }
 
 /** Re-calculate and store the total from the stored data. Returns the new total. */
@@ -269,7 +355,7 @@ function swpa_reg_recalc(int $id): float {
     if (!$reg || !$cfg) {
         return 0.0;
     }
-    $total = swpa_reg_compute_total($cfg, $reg['data']['items'] ?? [], $reg['type'], $reg['override']);
+    $total = swpa_reg_compute_total($cfg, $reg['data'], $reg['type'], $reg['override']);
     update_post_meta($id, '_swpa_total', $total);
     return $total;
 }
@@ -282,7 +368,17 @@ function swpa_reg_recalc(int $id): float {
 function swpa_reg_save_admin(array $cfg, int $id, array $in): array {
     $lang = swpa_lang($in['lang'] ?? 'de');
     [$d, $e] = swpa_reg_validate($cfg, $in, 'de');
-    $e = array_intersect_key($e, array_flip(['first', 'last', 'email']));
+    $e = array_intersect_key($e, array_flip(['first', 'last', 'email', 'code']));
+    $oldReg = $id ? swpa_reg_get($id) : null;
+    $oldDisc = $oldReg['data']['discount'] ?? null;
+    // keep the stored discount when the code is unchanged (also if it was removed from the event meanwhile)
+    if ($oldDisc && swpa_code_norm((string) ($in['code'] ?? $oldDisc['code'])) === $oldDisc['code']) {
+        $d['discount'] = $oldDisc;
+        unset($e['code']);
+    }
+    if (isset($e['code'])) {
+        $e['code'] = 'Rabattcode unbekannt (Codes stehen im Event).';
+    }
     if ($d['hr_id'] !== '' && !preg_match('/^\d{1,8}$/', $d['hr_id'])) {
         $e['hr_id'] = 'Die HEMA-Ratings-ID besteht nur aus Ziffern.';
     }
@@ -308,7 +404,7 @@ function swpa_reg_save_admin(array $cfg, int $id, array $in): array {
     } else {
         wp_update_post(['ID' => $id, 'post_title' => "{$d['last']}, {$d['first']}"]);
     }
-    $total = swpa_reg_compute_total($cfg, $d['items'], $type, $ov);
+    $total = swpa_reg_compute_total($cfg, $d, $type, $ov);
     update_post_meta($id, '_swpa_data', $d);
     update_post_meta($id, '_swpa_lang', $lang);
     update_post_meta($id, '_swpa_type', $type);
