@@ -76,6 +76,10 @@ function swpa_event_template(): array {
             ['key' => 'ligaout', 'type' => 'check', 'required' => false, 'url' => '',
              'de' => 'Optional: Ich wünsche, dass meine Ergebnisse nicht in die TdS-Liga-Rangliste einfließen. Die Turnierergebnisse dürfen dennoch vom Veranstalter veröffentlicht werden.',
              'en' => 'Optional: I do not want my results to be included in the TdS league ranking. The tournament results may still be published by the organiser.'],
+            // liability only for intent/gross negligence, statutory liability for injuries: a blanket exclusion would be void (§ 309 Nr. 7 BGB)
+            ['key' => 'haftung', 'type' => 'check', 'required' => true, 'url' => '',
+             'de' => 'Haftung und Teilnahme auf eigene Gefahr: Mir ist bekannt, dass historisches Fechten mit Verletzungsrisiken verbunden ist. Wenn ich an Turnieren oder Workshops teilnehme, bestätige ich, dass ich mindestens 18 Jahre alt und körperlich dazu in der Lage bin, und nehme auf eigene Gefahr teil. Schildwache Potsdam e.V. und seine Helfer*innen haften nur für Vorsatz und grobe Fahrlässigkeit. Für Schäden aus der Verletzung des Lebens, des Körpers oder der Gesundheit und bei der Verletzung wesentlicher Vertragspflichten bleibt es bei der gesetzlichen Haftung.',
+             'en' => 'Liability and participation at your own risk: I am aware that historical fencing involves a risk of injury. If I take part in tournaments or workshops, I confirm that I am at least 18 years old and physically fit to do so, and I take part at my own risk. Schildwache Potsdam e.V. and its helpers are only liable for intent and gross negligence. Statutory liability remains unaffected for damage arising from injury to life, body or health and for the breach of essential contractual obligations.'],
             ['key' => 'coc', 'type' => 'check', 'required' => true, 'url' => '',
              'de' => 'Ich habe den Code of Conduct gelesen und verstanden und halte ihn während der gesamten Veranstaltung ein. Diskriminierendes, belästigendes oder respektloses Verhalten kann zum sofortigen Ausschluss ohne Rückerstattung führen.',
              'en' => 'I have read and understood the Code of Conduct and will follow it at all times during the event. Discriminatory, harassing or disrespectful behaviour may lead to immediate exclusion without refund.'],
@@ -89,6 +93,7 @@ function swpa_event_template(): array {
              'de' => 'Ich stimme zu, dass meine Daten für die Veranstaltungsplanung verwendet werden und ich per E-Mail über Updates informiert werde (kein Spam, versprochen).',
              'en' => 'I agree that my data is used for planning the event and that I am contacted by e-mail about updates (no spam, we promise).'],
         ],
+        'emergency' => true,   // ask for an emergency contact (required with tournament/workshop)
         'payments' => ['transfer', 'cash'],
         'pay_days' => 14,
         'privacy_url' => '',
@@ -156,6 +161,11 @@ function swpa_event_purge_due_ts(array $cfg): int {
     return (new DateTimeImmutable('@' . $end))->setTimezone(wp_timezone())->modify('+' . SWPA_RETENTION_MONTHS . ' months')->getTimestamp();
 }
 
+/** Does the event ask for an emergency contact? On for events saved before 0.2.2. */
+function swpa_event_emergency(array $cfg): bool {
+    return (bool) ($cfg['emergency'] ?? true);
+}
+
 /** Replace the consents of an event with those of the current template (keys as in the template). */
 function swpa_event_consents_from_template(int $id): bool {
     $cfg = swpa_event_cfg($id);
@@ -200,6 +210,7 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'end'      => preg_match('/^\d{4}-\d\d-\d\d$/', (string) ($raw['end'] ?? '')) ? $raw['end'] : '',
         'purged'   => (string) ($old['purged'] ?? ''),
         'active'   => !empty($raw['active']),
+        'emergency' => !empty($raw['emergency']),
         'info_de'  => $area($raw['info_de'] ?? ''), 'info_en' => $area($raw['info_en'] ?? ''),
         'pay_days' => max(0, min(90, (int) ($raw['pay_days'] ?? 14))),
         'privacy_url' => esc_url_raw(wp_unslash((string) ($raw['privacy_url'] ?? ''))),

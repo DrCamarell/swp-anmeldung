@@ -16,6 +16,7 @@
     var workshopPct = form.dataset.workshopPct !== undefined ? Number(form.dataset.workshopPct) : 100;
     var codeEl = form.elements.code;
     var items = Array.prototype.slice.call(form.querySelectorAll('input[name="items[]"]'));
+    var ecBox = form.querySelector('.swpa-emergency');
     var totalEl = form.querySelector('[data-total]');
     var errBox = form.querySelector('.swpa-errors');
     var btn = form.querySelector('.swpa-submit');
@@ -36,6 +37,12 @@
         if (!cb.closest('.swpa-full')) cb.disabled = !ok;
         cb.closest('label').classList.toggle('swpa-off', !ok);
       });
+      // emergency contact only for participants, not for spectators (disabled inputs are neither checked nor sent)
+      if (ecBox) {
+        var active = items.some(function (cb) { return cb.checked && (cb.dataset.group === 'tournament' || cb.dataset.group === 'workshop'); });
+        ecBox.hidden = !active;
+        ecBox.querySelectorAll('input').forEach(function (el) { el.disabled = !active; });
+      }
       var n = Object.keys(days).length;
       if (n > 0 && dayPrices.length) {
         var ticket = Number(dayPrices[Math.min(n, dayPrices.length) - 1]) || 0;
@@ -104,6 +111,7 @@
         else bad = el.value.trim() === '';
         if (!bad && el.type === 'email') bad = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(el.value.trim());
         if (!bad && el.name === 'hr_id') bad = !/^\d{1,8}$/.test(el.value.trim());
+        if (!bad && el.name === 'ec_phone') bad = el.value.replace(/\D/g, '').length < 5;
         if (bad) {
           var box = boxOf(el);
           if (box) box.classList.add('swpa-invalid');

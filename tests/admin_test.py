@@ -77,6 +77,7 @@ with sync_playwright() as p:
     hr = page.locator("input[name=hr_id]")
     if hr.count():
         hr.fill("000")
+    page.fill("input[name=ec_name]", "Eva Kontakt"); page.fill("input[name=ec_phone]", "0331 000000")
     page.locator("input[name='items[]']").first.check()
     page.locator("button.button-primary:has-text('Speichern')").first.click()
     page.wait_for_load_state("networkidle")
@@ -102,6 +103,7 @@ with sync_playwright() as p:
     csv = page.request.get(csv_link.get_attribute("href").replace("&amp;", "&")).body().decode("utf-8-sig")
     ok("CSV has header + rows", csv.count("\n") >= 3 and ";" in csv.splitlines()[0])
     ok("CSV contains late guest", "Gast" in csv)
+    ok("CSV has emergency contact", "Notfalltelefon" in csv and "Eva Kontakt" in csv and "0331 000000" in csv)
 
     # mail page: reminder to unpaid, preview then send
     page.goto(f"{URL}/wp-admin/admin.php?page=swpa-mail&event={EID}")
@@ -157,6 +159,7 @@ with sync_playwright() as p:
     ok("preview page shows form", page.locator("form.swpa-form input[name=preview]").count() == 1)
     fill_person(page, "Vor", "Schau", "vorschau@example.org")
     page.locator("label.swpa-item input").first.check()
+    page.fill("input[name=ec_name]", "Eva Kontakt"); page.fill("input[name=ec_phone]", "0331 000000")
     answer_questions(page); fill_billing(page); consents(page)
     page.locator("form.swpa-form button[type=submit]").click()
     page.wait_for_selector(".swpa-mailpreview", timeout=10000)

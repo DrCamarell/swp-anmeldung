@@ -27,7 +27,8 @@
 .swpa-field > span { font-weight: 600; font-size: .95em; }
 .swpa-wide { grid-column: 1 / -1; }
 fieldset > .swpa-field.swpa-wide { margin-top: 1em; }
-.swpa-form input[type=text], .swpa-form input[type=email], .swpa-form select, .swpa-form textarea {
+.swpa-form fieldset[hidden] { display: none; }
+.swpa-form input[type=text], .swpa-form input[type=tel], .swpa-form input[type=email], .swpa-form select, .swpa-form textarea {
   width: 100%;
   padding: .55em .7em;
   border: 1px solid #8a96a3;

@@ -394,6 +394,9 @@ function swpa_admin_edit_page(): void {
 
     echo '<fieldset><legend>Person</legend>' . $in('first', 'Vorname') . $in('last', 'Nachname') . $in('email', 'E-Mail', 'email')
         . $in('nationality', 'Nationalität') . $in('club', 'Verein') . $in('hr_id', 'HEMA-Ratings-ID');
+    if (swpa_event_emergency($cfg) || !empty($d['ec_name']) || !empty($d['ec_phone'])) {
+        echo $in('ec_name', 'Notfallkontakt: Name') . $in('ec_phone', 'Notfallkontakt: Telefon', 'tel');
+    }
     if ($cfg['ddhf']) {
         echo '<label><span>' . esc_html($cfg['ddhf_label_de'] ?? 'DDHF') . '</span><select name="ddhf"><option value="">–</option>';
         foreach ($cfg['ddhf'] as $o) {
@@ -558,7 +561,7 @@ add_action('admin_post_swpa_csv', function () {
     foreach ($cfg['consents'] as $c) {
         $head[] = 'Zustimmung: ' . mb_strimwidth($c['de'], 0, 40, '…');
     }
-    array_push($head, 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache');
+    array_push($head, 'Notfallkontakt', 'Notfalltelefon', 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache');
     $rows = [$head];
     foreach (swpa_reg_ids($cfg['id']) as $id) {
         $r = swpa_reg_get($id);
@@ -575,7 +578,7 @@ add_action('admin_post_swpa_csv', function () {
         foreach ($cfg['consents'] as $c) {
             $row[] = ['yes' => 'ja', 'no' => 'nein'][$d['consents'][$c['key']] ?? ''] ?? '';
         }
-        array_push($row, $d['discount']['code'] ?? '', ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung', number_format($r['total'], 2, ',', ''),
+        array_push($row, $d['ec_name'] ?? '', $d['ec_phone'] ?? '', $d['discount']['code'] ?? '', ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung', number_format($r['total'], 2, ',', ''),
                    $r['paid'] ? 'ja' : 'nein', $r['checkin'] ? 'ja' : 'nein', $d['bill_name'] ?? '', $d['bill_street'] ?? '',
                    $d['bill_zip'] ?? '', $d['bill_city'] ?? '', $d['bill_country'] ?? '', $d['note'] ?? '', $r['admin_note'], $r['lang']);
         $rows[] = $row;

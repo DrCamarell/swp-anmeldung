@@ -123,6 +123,16 @@ function swpa_shortcode($atts): string {
                                         'Loaner weapons are only available together with a tournament on the same day; the weapon stays at the pool.') . '</p>';
     $out .= '</fieldset>';
 
+    // emergency contact (form.js shows it once a tournament or workshop is chosen)
+    if (swpa_event_emergency($cfg)) {
+        $out .= '<fieldset class="swpa-emergency"><legend>' . $t('Notfallkontakt', 'Emergency contact') . '</legend>'
+            . '<p class="swpa-hint">' . $t('Wen sollen wir anrufen, wenn dir etwas passiert? Wir nutzen die Angaben nur im Notfall. Bitte sag der Person Bescheid.',
+                                         'Whom should we call if something happens to you? We only use this in an emergency. Please let the person know.') . '</p><div class="swpa-grid">'
+            . $f('ec_name', $t('Name des Notfallkontakts', 'Name of emergency contact'), 'text', true, 'maxlength="120" autocomplete="off"')
+            . $f('ec_phone', $t('Telefon des Notfallkontakts', 'Phone of emergency contact'), 'tel', true, 'maxlength="40" autocomplete="off"', $t('Am besten mit Ländervorwahl, z.B. +49 …', 'Preferably with country code, e.g. +49 …'))
+            . '</div></fieldset>';
+    }
+
     // questions
     if (!empty($cfg['questions'])) {
         $out .= '<fieldset><legend>' . $t('Weitere Fragen', 'More questions') . '</legend>';

@@ -80,7 +80,7 @@ ok("workshop-only line label", any("nur Workshop" in l for l in prices["lines_ws
 
 def register(code="", items=None, last="Muster"):
     body = {"event": "code-test", "lang": "de", "first": "Erika", "last": last, "email": "erika@example.org", "nationality": "DE",
-            "club": "Testclub", "hr_id": "000", "bill_name": "Erika " + last, "bill_street": "Weg 1", "bill_zip": "12345",
+            "club": "Testclub", "hr_id": "000", "ec_name": "Max Notfall", "ec_phone": "+49 170 0000000", "bill_name": "Erika " + last, "bill_street": "Weg 1", "bill_zip": "12345",
             "bill_city": "Ort", "bill_country": "Deutschland", "payment": "transfer", "items": items or [info["tour"]],
             "answers": {}, "consents": {}, "code": code}
     q = php_json(f"""$c = swpa_event_cfg({EID}); $a = []; foreach ($c['questions'] as $q) $a[$q['key']] = $q['options'][0]['key'];

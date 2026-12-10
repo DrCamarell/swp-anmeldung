@@ -16,6 +16,7 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
         'note' => mb_substr(trim(sanitize_textarea_field((string) ($in['note'] ?? ''))), 0, 1000),
         'bill_name' => $s('bill_name'), 'bill_street' => $s('bill_street'), 'bill_zip' => $s('bill_zip', 12),
         'bill_city' => $s('bill_city'), 'bill_country' => $s('bill_country', 60),
+        'ec_name' => $s('ec_name'), 'ec_phone' => $s('ec_phone', 40),
         'payment' => $s('payment', 16), 'items' => [], 'answers' => [], 'consents' => [], 'discount' => null,
     ];
     $code = swpa_code_norm((string) ($in['code'] ?? ''));
@@ -48,6 +49,7 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
         $e['payment'] = $t('Bitte die Zahlungsart wählen.', 'Please choose a payment method.');
     }
     $main = false;
+    $active = false;   // takes part in a tournament or workshop
     $tourDays = [];
     foreach (array_values(array_unique(array_map('strval', (array) ($in['items'] ?? [])))) as $k) {
         $it = swpa_item($cfg, $k);
@@ -57,6 +59,9 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
         $d['items'][] = $k;
         if (in_array($it['group'], ['tournament', 'workshop', 'other'], true)) {
             $main = true;
+        }
+        if (in_array($it['group'], ['tournament', 'workshop'], true)) {
+            $active = true;
         }
         if ($it['group'] === 'tournament') {
             $tourDays[$it['day']] = true;
@@ -71,6 +76,14 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
         if ($it['group'] === 'rental' && $it['day'] !== '' && empty($tourDays[$it['day']])) {
             $e['items'] = $t('Eine Leihwaffe gibt es nur zusammen mit einem Turnier am selben Tag.',
                              'A loaner weapon is only available together with a tournament on the same day.');
+        }
+    }
+    if ($active && swpa_event_emergency($cfg)) {
+        if ($d['ec_name'] === '') {
+            $e['ec_name'] = $t('Notfallkontakt: Name fehlt.', 'Emergency contact: name is missing.');
+        }
+        if (strlen((string) preg_replace('/\D/', '', $d['ec_phone'])) < 5) {
+            $e['ec_phone'] = $t('Notfallkontakt: Bitte eine gültige Telefonnummer angeben.', 'Emergency contact: please enter a valid phone number.');
         }
     }
     $ans = (array) ($in['answers'] ?? []);

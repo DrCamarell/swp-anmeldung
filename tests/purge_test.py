@@ -26,7 +26,7 @@ $mk = function ($last, $inv) use ($cfg, $eid) {
     $id = wp_insert_post(['post_type' => 'swpa_reg', 'post_status' => 'publish', 'post_title' => "$last, Test"]);
     update_post_meta($id, '_swpa_event', $eid);
     update_post_meta($id, '_swpa_data', ['first' => 'Test', 'last' => $last, 'email' => "$last@example.org", 'nationality' => 'DE', 'club' => 'Club X',
-        'ddhf' => 'x', 'hr_id' => '123', 'note' => 'geheim', 'bill_name' => "Test $last", 'bill_street' => 'Weg 1', 'bill_zip' => '12345',
+        'ddhf' => 'x', 'hr_id' => '123', 'ec_name' => 'Kontakt', 'ec_phone' => '0331', 'note' => 'geheim', 'bill_name' => "Test $last", 'bill_street' => 'Weg 1', 'bill_zip' => '12345',
         'bill_city' => 'Ort', 'bill_country' => 'Deutschland', 'payment' => 'transfer', 'items' => [$cfg['items'][0]['key']],
         'answers' => ['a' => 'b'], 'consents' => ['photos' => 'yes']]);
     update_post_meta($id, '_swpa_lang', 'de'); update_post_meta($id, '_swpa_total', 40); update_post_meta($id, '_swpa_status', 'registered');
@@ -81,7 +81,7 @@ with sync_playwright() as p:
         'mails' => get_post_meta({ids['a']}, '_swpa_mails', true), 'c' => (bool) get_post({ids['c']}), 'pdf' => substr((string) swpa_invoice_pdf({ids['a']}), 0, 4),
         'purged' => swpa_event_cfg({EID})['purged'], 'due' => count(swpa_events_purge_due())]);""")
     d = st["a"]["data"]
-    ok("personal fields removed", not any(k in d for k in ("email", "nationality", "ddhf", "hr_id", "note", "answers", "consents")), list(d))
+    ok("personal fields removed", not any(k in d for k in ("email", "nationality", "ddhf", "hr_id", "ec_name", "ec_phone", "note", "answers", "consents")), list(d))
     ok("invoice fields kept", d.get("bill_name") == "Test Alpha" and d.get("last") == "Alpha" and d.get("items") and st["a"]["invoice"])
     ok("note/mails/checkin removed", not st["note"] and not st["mails"] and not st["a"]["checkin"])
     ok("registration without invoice deleted", not st["c"])

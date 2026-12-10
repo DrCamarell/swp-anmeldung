@@ -20,7 +20,7 @@
 .swpa-admin legend { font-weight: 600; padding: 0 4px; }
 .swpa-admin .swpa-edit label, .swpa-admin .swpa-mail label { display: block; margin: 8px 0; }
 .swpa-admin .swpa-edit label > span, .swpa-admin .swpa-mail label > span { display: block; font-weight: 600; margin-bottom: 2px; }
-.swpa-admin .swpa-edit input[type=text], .swpa-admin .swpa-edit input[type=email], .swpa-admin .swpa-edit select,
+.swpa-admin .swpa-edit input[type=text], .swpa-admin .swpa-edit input[type=tel], .swpa-admin .swpa-edit input[type=email], .swpa-admin .swpa-edit select,
 .swpa-admin .swpa-edit textarea, .swpa-admin .swpa-mail input[type=text], .swpa-admin .swpa-mail select, .swpa-admin .swpa-mail textarea { width: 100%; max-width: 640px; }
 .swpa-admin label.swpa-inline { display: block; margin: 4px 0; font-weight: normal; }
 .swpa-admin .swpa-items h4 { margin: 4px 0; }

@@ -286,6 +286,8 @@ function swpa_admin_event_form(array $cfg): void {
         . '<p class="description">Preis für 1 Tag; 2 Tage; … mit Turnier- und/oder Workshopteilnahme, getrennt durch Semikolon (z.B. <code>40; 60</code>). Leer = es zählen nur die Preise der einzelnen Positionen. Buffet und Leihwaffen kommen immer extra dazu.</p></td></tr>'
         . '<tr><th>Nur Workshop (ohne Turnier)</th><td><input type="number" min="0" max="100" name="cfg[workshop_pct]" value="' . esc_attr((string) swpa_workshop_pct($cfg)) . '" class="small-text"> % des Ticketpreises'
         . '<p class="description">Gilt, wenn jemand Workshops bucht, aber kein Turnier. 100 = kein Nachlass.</p></td></tr>'
+        . '<tr><th>Notfallkontakt</th><td><label>' . $chk('cfg[emergency]', swpa_event_emergency($cfg)) . ' Name und Telefonnummer abfragen</label>'
+        . '<p class="description">Pflicht, sobald ein Turnier oder Workshop gewählt ist; Besucher/innen werden nicht gefragt. Steht im Ticket und im CSV-Export, nicht in den E-Mails.</p></td></tr>'
         . '<tr><th>Zahlungsarten</th><td>';
     foreach (SWPA_PAYMENTS as $k => [$de]) {
         echo '<label style="margin-right:1.5em"><input type="checkbox" name="cfg[payments][]" value="' . esc_attr($k) . '"' . checked(in_array($k, $cfg['payments'], true), true, false) . '> ' . esc_html($de) . '</label>';
@@ -426,7 +428,7 @@ function swpa_admin_event_purge_box(array $cfg): void {
     echo '<h2 id="swpa-purge">Datenschutz: Anmeldedaten löschen</h2><p>Laut Datenschutzhinweisen werden die Anmeldedaten '
         . SWPA_RETENTION_MONTHS . ' Monate nach dem Event gelöscht. Rechnungen sind ausgenommen: Bei Anmeldungen mit Rechnung bleiben nur die '
         . 'Angaben auf der Rechnung (Name, Verein, Rechnungsadresse, Positionen, Betrag, Zahlungsart, bezahlt); E-Mail, Nationalität, '
-        . 'DDHF-Kategorie, HEMA-Ratings-ID, Anmerkung, Antworten, Zustimmungen, interne Notiz, Mail-Verlauf und Check-in werden gelöscht. '
+        . 'DDHF-Kategorie, HEMA-Ratings-ID, Notfallkontakt, Anmerkung, Antworten, Zustimmungen, interne Notiz, Mail-Verlauf und Check-in werden gelöscht. '
         . 'Anmeldungen ohne Rechnung werden ganz gelöscht.</p>';
     if (!empty($cfg['purged'])) {
         echo '<p><strong>Gelöscht am ' . esc_html(wp_date('d.m.Y', strtotime($cfg['purged']))) . '.</strong></p>';
