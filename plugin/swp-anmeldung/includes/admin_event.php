@@ -436,6 +436,10 @@ function swpa_admin_event_purge_box(array $cfg): void {
         return;
     }
     echo '<p>Eventende: ' . esc_html($fmt($end)) . ' · Löschen fällig ab: <strong>' . esc_html($fmt($due)) . '</strong> · Anmeldungen gespeichert: ' . $n . '</p>';
+    if (empty($cfg['purged'])) {
+        echo '<p class="description">Erinnerung per E-Mail an ' . esc_html(swpa_purge_reminder_to()) . ': '
+            . esc_html(implode(' und ', array_map(fn($d) => $d . ' Tage', SWPA_REMINDER_DAYS))) . ' vor der Frist, danach wöchentlich, bis gelöscht ist.</p>';
+    }
     if (time() < $end || !$n) {
         echo '<p class="description">' . (!$n ? 'Keine Anmeldungen gespeichert.' : 'Löschen ist ab dem Tag nach dem Event möglich.') . '</p>';
         return;

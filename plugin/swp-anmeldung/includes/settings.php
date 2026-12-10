@@ -24,7 +24,7 @@ const SWPA_SETTING_FIELDS = [
     'footer_cols' => ['Fußzeile: weitere Spalten zwischen Postanschrift und Bank (Spalten durch eine Zeile -- trennen, erste Zeile = Name)', 'textarea'],
     'footer_line' => ['Fußzeile: Zeile darunter (z.B. Registereintrag)', 'text'],
     'img_footer' => ['Fußzeile: Logoleiste als ein Bild (volle Breite; optional)', 'media'],
-    'notify'   => ['Benachrichtigung bei neuer Anmeldung an', 'email'],
+    'notify'   => ['Benachrichtigung bei neuer Anmeldung und Erinnerung an die Löschfrist an', 'email'],
     'reply_to' => ['Antwortadresse für Teilnehmer-Mails', 'email'],
     'signature' => ['Gruß / Unterschrift unter allen Mails ({signatur})', 'text'],
     'paid_mail' => ['Zahlungsbestätigung automatisch senden, sobald „bezahlt“ gesetzt wird', 'checkbox'],
