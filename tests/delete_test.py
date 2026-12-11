@@ -1,0 +1,90 @@
+"""Deleting registrations for good (bulk action and edit page), local test WP on :8098, Edge via Playwright."""
+import sys
+from playwright.sync_api import sync_playwright
+from wphelper import php, php_json, URL
+
+results = []
+
+
+def ok(name, cond, info=""):
+    results.append((name, bool(cond)))
+    print(("PASS " if cond else "FAIL ") + name + (f"  [{info}]" if info and not cond else ""))
+
+
+ids = php_json(r"""
+$e = swpa_event_by_slug('delete-test'); if ($e) { foreach (swpa_reg_ids($e['id']) as $r) wp_delete_post($r, true); wp_delete_post($e['id'], true); }
+$seq = get_option('swpa_invoice_seq', []); foreach (array_keys($seq) as $k) { if (str_starts_with($k, 'DEL')) unset($seq[$k]); } update_option('swpa_invoice_seq', $seq, false);
+$cfg = swpa_event_template(); $cfg['slug'] = 'delete-test'; $cfg['title_de'] = 'Delete-Test'; $cfg['abbr'] = 'DEL';
+$eid = swpa_event_store(0, $cfg); $cfg = swpa_event_cfg($eid);
+$mk = function ($last, $inv) use ($cfg, $eid) {
+    $id = wp_insert_post(['post_type' => 'swpa_reg', 'post_status' => 'publish', 'post_title' => "$last, Test"]);
+    update_post_meta($id, '_swpa_event', $eid);
+    update_post_meta($id, '_swpa_data', ['first' => 'Test', 'last' => $last, 'email' => "$last@example.org", 'club' => 'Club X',
+        'bill_name' => "Test $last", 'payment' => 'transfer', 'items' => [$cfg['items'][0]['key']], 'consents' => []]);
+    update_post_meta($id, '_swpa_lang', 'de'); update_post_meta($id, '_swpa_total', 40); update_post_meta($id, '_swpa_status', 'registered');
+    if ($inv) { swpa_invoice_create($id); }
+    return $id;
+};
+echo json_encode(['eid' => $eid, 'a' => $mk('Alpha', true), 'b' => $mk('Beta', false), 'c' => $mk('Gamma', true)]);
+""")
+EID = ids["eid"]
+exists = lambda i: php(f"echo get_post({i}) ? 1 : 0;").strip() == "1"
+
+with sync_playwright() as p:
+    b = p.chromium.launch(channel="msedge", headless=True)
+    page = b.new_context(viewport={"width": 1400, "height": 1000}).new_page()
+    js_errors = []
+    page.on("pageerror", lambda e: js_errors.append(str(e)))
+    page.goto(URL + "/wp-login.php")
+    page.fill("#user_login", "admin"); page.fill("#user_pass", "admin-test-pw"); page.click("#wp-submit")
+    page.wait_for_load_state("networkidle")
+
+    # bulk: cancel in the dialog keeps, accept deletes
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa&event={EID}&status=all")
+    page.check(f"input[name='ids[]'][value='{ids['a']}']")
+    page.check(f"input[name='ids[]'][value='{ids['b']}']")
+    page.select_option("select[name=bulk]", "delete")
+    msgs = []
+    page.once("dialog", lambda d: (msgs.append(d.message), d.dismiss()))
+    page.click("button.swpa-bulk-go"); page.wait_for_timeout(800)
+    ok("bulk delete asks first", msgs and "2 markierte" in msgs[0], msgs)
+    ok("cancel keeps registrations", exists(ids["a"]) and exists(ids["b"]))
+    page.once("dialog", lambda d: d.accept())
+    page.click("button.swpa-bulk-go"); page.wait_for_load_state("networkidle")
+    ok("bulk delete removes both", not exists(ids["a"]) and not exists(ids["b"]))
+    ok("bulk delete notice", "2 Anmeldungen endgültig gelöscht" in page.content())
+    ok("other registration kept", exists(ids["c"]))
+
+    # other bulk actions still without dialog
+    page.check(f"input[name='ids[]'][value='{ids['c']}']")
+    page.select_option("select[name=bulk]", "cancel")
+    page.click("button.swpa-bulk-go"); page.wait_for_load_state("networkidle")
+    ok("cancel (storno) still works", php(f"echo get_post_meta({ids['c']}, '_swpa_status', true);").strip() == "cancelled")
+
+    # edit page button
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-edit&id={ids['c']}&event={EID}")
+    msgs = []
+    page.once("dialog", lambda d: (msgs.append(d.message), d.accept()))
+    page.click("button.swpa-delete"); page.wait_for_load_state("networkidle")
+    ok("edit page delete names the invoice number", msgs and "-DEL20" in msgs[0], msgs)
+    ok("edit page delete removes registration", not exists(ids["c"]))
+    ok("back on the list with notice", "page=swpa" in page.url and "Anmeldung endgültig gelöscht" in page.content(), page.url)
+
+    # invoice numbers are not given out again
+    n = php_json(f"""$cfg = swpa_event_cfg({EID});
+$id = wp_insert_post(['post_type' => 'swpa_reg', 'post_status' => 'publish', 'post_title' => 'Delta']);
+update_post_meta($id, '_swpa_event', {EID}); update_post_meta($id, '_swpa_data', ['first' => 'T', 'last' => 'Delta', 'bill_name' => 'T', 'items' => [$cfg['items'][0]['key']], 'consents' => []]);
+update_post_meta($id, '_swpa_total', 40); update_post_meta($id, '_swpa_status', 'registered'); update_post_meta($id, '_swpa_lang', 'de');
+swpa_invoice_create($id); echo json_encode([swpa_reg_get($id)['invoice']['number']]);""")
+    ok("next invoice number continues (no reuse)", n[0].endswith("-003"), n)
+
+    # wrong nonce is refused
+    r = page.request.post(f"{URL}/wp-admin/admin-post.php", form={"action": "swpa_delete", "id": "1", "_wpnonce": "x"})
+    ok("delete without valid nonce refused", r.status in (403, 200) and "endgültig gelöscht" not in r.text())
+    ok("no JS errors", not js_errors, js_errors)
+    b.close()
+
+php(f"foreach (swpa_reg_ids({EID}) as $r) wp_delete_post($r, true); wp_delete_post({EID}, true);")
+passed = sum(1 for _, c in results if c)
+print(f"\n{passed}/{len(results)} passed")
+sys.exit(0 if passed == len(results) else 1)

@@ -162,7 +162,7 @@ function swpa_admin_list_page(): void {
     echo '<input type="hidden" name="action" value="swpa_bulk"><input type="hidden" name="event" value="' . (int) $cfg['id'] . '">';
     echo '<div class="swpa-bulk"><select name="bulk"><option value="">Aktion für markierte …</option><option value="paid">als bezahlt markieren</option>'
         . '<option value="unpaid">als nicht bezahlt markieren</option><option value="cancel">stornieren</option><option value="restore">wieder aktivieren</option>'
-        . '<option value="mail">E-Mail schreiben</option></select> <button class="button">Ausführen</button></div>';
+        . '<option value="mail">E-Mail schreiben</option><option value="delete">endgültig löschen</option></select> <button class="button swpa-bulk-go">Ausführen</button></div>';
     echo '<table class="widefat striped swpa-table"><thead><tr><td class="check-column"><input type="checkbox" class="swpa-all"></td>'
         . '<th>Rechnung</th><th>Name</th><th>Verein</th><th>Typ</th><th>Positionen</th><th class="num">Betrag</th><th>Zahlung</th>'
         . '<th>Bezahlt</th><th>Status</th><th>Check-in</th><th>Aktionen</th></tr></thead><tbody>';
@@ -315,6 +315,10 @@ add_action('admin_post_swpa_bulk', function () {
         if (!$r || $r['event'] !== $event) {
             continue;
         }
+        if ($bulk === 'delete') {
+            $n += swpa_reg_delete($id) ? 1 : 0;
+            continue;
+        }
         match ($bulk) {
             'paid'    => swpa_reg_set_flag($id, 'paid', true),
             'unpaid'  => swpa_reg_set_flag($id, 'paid', false),
@@ -324,7 +328,25 @@ add_action('admin_post_swpa_bulk', function () {
         };
         $n++;
     }
-    wp_safe_redirect(add_query_arg('swpa_msg', "$n Tickets geändert.", $back));
+    wp_safe_redirect(add_query_arg('swpa_msg', $bulk === 'delete' ? "$n Anmeldungen endgültig gelöscht." : "$n Tickets geändert.", $back));
+    exit;
+});
+
+/** Delete a registration completely (test entries, duplicates). Its invoice number is not given out again. */
+function swpa_reg_delete(int $id): bool {
+    $r = swpa_reg_get($id);
+    return $r && wp_delete_post($id, true);
+}
+
+add_action('admin_post_swpa_delete', function () {
+    swpa_admin_check();
+    $id = (int) ($_POST['id'] ?? 0);
+    check_admin_referer('swpa_delete_' . $id);
+    $r = swpa_reg_get($id);
+    $event = $r ? $r['event'] : 0;
+    $ok = $r && swpa_reg_delete($id);
+    wp_safe_redirect(add_query_arg($ok ? 'swpa_msg' : 'swpa_err', $ok ? 'Anmeldung endgültig gelöscht.' : 'Anmeldung nicht gefunden.',
+        swpa_admin_url('swpa', ['event' => $event])));
     exit;
 });
 
@@ -463,6 +485,13 @@ function swpa_admin_edit_page(): void {
             . '<a class="button" href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'ids' => $reg['id']])) . '">E-Mail schreiben</a> ';
     }
     echo '<a href="' . esc_url(swpa_admin_url('swpa', ['event' => $cfg['id']])) . '">zurück zur Liste</a></p></form>';
+    if ($reg) {
+        echo '<form method="post" class="swpa-delete-form" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        wp_nonce_field('swpa_delete_' . $reg['id']);
+        echo '<input type="hidden" name="action" value="swpa_delete"><input type="hidden" name="id" value="' . (int) $reg['id'] . '">'
+            . '<p><button class="button button-link-delete swpa-delete" data-invoice="' . esc_attr($reg['invoice']['number'] ?? '') . '">Anmeldung endgültig löschen</button> '
+            . '<span class="description">Für Testeinträge und doppelte Anmeldungen. Echte Absagen besser stornieren (bleiben in der Liste, Rechnung bleibt erhalten).</span></p></form>';
+    }
 
     if ($reg && $reg['mails']) {
         echo '<h3>Gesendete E-Mails</h3><ul class="swpa-maillog">';
