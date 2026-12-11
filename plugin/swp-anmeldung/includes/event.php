@@ -282,6 +282,8 @@ function swpa_event_sanitize(array $raw, array $old): array {
             'label'  => $txt($c['label'] ?? ''),
             'pct'    => max(0, min(100, (float) str_replace(',', '.', (string) ($c['pct'] ?? 0)))),
             'amount' => round(max(0, (float) str_replace(',', '.', (string) ($c['amount'] ?? 0))), 2),
+            // fixed ticket price with tournament participation ('' = none): ticket costs this amount, without tournament nothing
+            'fixed'  => trim((string) ($c['fixed'] ?? '')) === '' ? '' : round(max(0, (float) str_replace(',', '.', (string) $c['fixed'])), 2),
             'extras' => !empty($c['extras']),
             'type'   => isset(SWPA_TYPES[$c['type'] ?? '']) ? $c['type'] : 'participant',
             'max'    => max(0, (int) ($c['max'] ?? 0)),

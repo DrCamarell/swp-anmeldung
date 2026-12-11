@@ -9,6 +9,7 @@ add_action('admin_post_swpa_event_dup', 'swpa_admin_event_dup');
 add_action('admin_post_swpa_event_seed', 'swpa_admin_event_seed');
 add_action('admin_post_swpa_event_consents', 'swpa_admin_event_consents');
 add_action('admin_post_swpa_event_items', 'swpa_admin_event_items');
+add_action('admin_post_swpa_event_delete', 'swpa_admin_event_delete');
 add_action('admin_post_swpa_event_purge', 'swpa_admin_event_purge');
 add_action('admin_notices', 'swpa_admin_purge_notice');
 
@@ -34,6 +35,8 @@ const SWPA_EVENT_MSGS = [
     'consents' => ['success', 'Zustimmungen aus der aktuellen Vorlage übernommen. Bitte Texte und Links prüfen (z.B. Code of Conduct, Stornofrist).'],
     'items'    => ['success', 'Positionen aus der aktuellen Vorlage übernommen. Bitte Preise, Plätze und Texte prüfen.'],
     'itemsused'=> ['error', 'Es gibt schon Anmeldungen zu diesem Event – Positionen bitte von Hand ändern (Anmeldungen verweisen auf die Positionen).'],
+    'evdeleted'=> ['success', 'Event gelöscht.'],
+    'evactive' => ['error', 'Ein aktives Event lässt sich nicht löschen. Erst „Anmeldung aktiv“ abschalten und speichern.'],
     'purged'   => ['success', 'Anmeldedaten gelöscht.'],
     'nopurge'  => ['error', 'Löschen ist erst nach dem Event möglich (letzten Eventtag eintragen).'],
 ];
@@ -372,12 +375,15 @@ function swpa_admin_event_form(array $cfg): void {
         ['Bezeichnung (Rechnung)', fn($r, $p) => $in("{$p}[label]", $r['label'] ?? '', 'placeholder="Orga"')],
         ['Rabatt %', fn($r, $p) => $num("{$p}[pct]", $r['pct'] ?? 0)],
         ['Rabatt €', fn($r, $p) => $num("{$p}[amount]", $r['amount'] ?? 0)],
+        ['Festpreis bei Turnier €', fn($r, $p) => '<input type="text" inputmode="decimal" class="swpa-num" name="' . $p . '[fixed]" value="' . esc_attr(str_replace('.', ',', (string) ($r['fixed'] ?? ''))) . '" placeholder="–" title="leer = kein Festpreis">'],
         ['auch Extras', fn($r, $p) => $chk("{$p}[extras]", $r['extras'] ?? false)],
         ['Ticketart', $typeSel],
         ['max. Nutzungen', fn($r, $p) => '<input type="number" min="0" class="swpa-num" name="' . $p . '[max]" value="' . (int) ($r['max'] ?? 0) . '" title="0 = unbegrenzt">'],
-    ], $cfg['codes'] ?? [], ['key' => '', 'code' => '', 'label' => '', 'pct' => 0, 'amount' => 0, 'extras' => false, 'type' => 'participant', 'max' => 0],
+    ], $cfg['codes'] ?? [], ['key' => '', 'code' => '', 'label' => '', 'pct' => 0, 'amount' => 0, 'fixed' => '', 'extras' => false, 'type' => 'participant', 'max' => 0],
         'Wer im Formular einen Code eingibt, bekommt den Rabatt aufs Ticket (Tagesticket, Turniere, Workshops); mit „auch Extras“ auch auf Buffet und Leihwaffe. '
-        . 'Rabatt % und € lassen sich kombinieren; der Betrag wird nie negativ. 100 % = Ticket kostenlos. Die Ticketart ordnet die Anmeldung zu (z.B. Orga). '
+        . 'Rabatt % und € lassen sich kombinieren; der Betrag wird nie negativ. 100 % = Ticket kostenlos. '
+        . '„Festpreis bei Turnier“: Das Ticket kostet mit Turnierteilnahme genau diesen Betrag (einmal, egal wie viele Tage), ohne Turnier nichts; '
+        . 'Rabatt %/€ gelten dann nur für die Extras, wenn „auch Extras“ angehakt ist. Die Ticketart ordnet die Anmeldung zu (z.B. Orga). '
         . 'Max. Nutzungen 0 = unbegrenzt; stornierte Anmeldungen zählen nicht. Codes werden ohne Leerzeichen in Großbuchstaben gespeichert. '
         . 'Das Formularfeld erscheint nur, wenn es mindestens einen Code gibt.',
         fn($r) => ($r['code'] ?? '') !== '' ? swpa_code_uses($id, $r['code']) : 0);
@@ -439,6 +445,51 @@ function swpa_admin_event_form(array $cfg): void {
     wp_nonce_field('swpa_event_consents');
     echo '<input type="hidden" name="action" value="swpa_event_consents"><input type="hidden" name="event_id" value="' . (int) $id . '"></form>';
     swpa_admin_event_purge_box($cfg);
+    swpa_admin_event_delete_box($cfg);
+}
+
+/** Delete an event with all its registrations (only inactive events). */
+function swpa_admin_event_delete_box(array $cfg): void {
+    $ids = swpa_reg_ids($cfg['id']);
+    $inv = 0;
+    foreach ($ids as $rid) {
+        $inv += get_post_meta($rid, '_swpa_invoice', true) ? 1 : 0;
+    }
+    echo '<h2 id="swpa-evdelete">Event löschen</h2>';
+    if (!empty($cfg['active'])) {
+        echo '<p class="description">Nur inaktive Events lassen sich löschen: oben „Anmeldung aktiv“ abschalten und speichern.</p>';
+        return;
+    }
+    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+    wp_nonce_field('swpa_event_delete');
+    echo '<input type="hidden" name="action" value="swpa_event_delete"><input type="hidden" name="event_id" value="' . (int) $cfg['id'] . '">'
+        . '<p>Löscht das Event mit allen ' . count($ids) . ' Anmeldungen (davon ' . $inv . ' mit Rechnung) endgültig. Gedacht für Test-Events. '
+        . 'Rechnungsnummern werden nicht neu vergeben. Nach einem echten Event stattdessen oben „Anmeldedaten löschen“ nutzen (Rechnungsangaben bleiben).</p>'
+        . '<button type="submit" class="button button-link-delete swpa-evdelete-btn" data-regs="' . count($ids) . '" data-inv="' . $inv . '" data-title="'
+        . esc_attr($cfg['title_de']) . '">Event endgültig löschen</button></form>';
+}
+
+function swpa_admin_event_delete(): void {
+    swpa_admin_event_guard('swpa_event_delete');
+    $id = (int) ($_POST['event_id'] ?? 0);
+    $cfg = swpa_event_cfg($id);
+    if (!$cfg) {
+        wp_safe_redirect(swpa_admin_events_url(['msg' => 'notfound']));
+        exit;
+    }
+    if (!empty($cfg['active'])) {
+        wp_safe_redirect(swpa_admin_events_url(['edit' => $id, 'msg' => 'evactive']));
+        exit;
+    }
+    foreach (swpa_reg_ids($id) as $rid) {
+        wp_delete_post($rid, true);
+    }
+    wp_delete_post($id, true);
+    if (function_exists('swpa_page_cache_purge')) {
+        swpa_page_cache_purge();
+    }
+    wp_safe_redirect(swpa_admin_events_url(['msg' => 'evdeleted']));
+    exit;
 }
 
 function swpa_admin_event_purge_box(array $cfg): void {

@@ -80,6 +80,44 @@ ok("5 EUR code incl. extras (30)", prices["five_buffet"] == 30, prices["five_buf
 ok("discount never makes total negative", prices["five_small"] == 0, prices["five_small"])
 ok("workshop-only line label", any("nur Workshop" in l for l in prices["lines_ws"]), prices["lines_ws"])
 
+# codes of the PO (11.12.2026): free incl. food, orga/helper fixed 20 EUR with tournament (food paid), 50 % ticket
+cp = php_json(f"""
+$cfg = swpa_event_cfg({EID});
+$raw = $cfg; $raw['day_prices'] = '40; 60'; $raw['workshop_pct'] = '50';
+$raw['questions'] = array_map(fn($q) => ['options' => implode("\\n", array_map(fn($o) => $o['de'] . '|' . $o['en'], $q['options']))] + $q, $cfg['questions']);
+$raw['codes'] = array_merge($cfg['codes'], [
+  ['code' => 'FREI', 'label' => 'Freiticket', 'pct' => '100', 'amount' => '0', 'fixed' => '', 'extras' => '1', 'type' => 'participant', 'max' => '0'],
+  ['code' => 'HELFER', 'label' => 'Orga/Helfer', 'pct' => '0', 'amount' => '0', 'fixed' => '20', 'extras' => '', 'type' => 'helper', 'max' => '0'],
+  ['code' => 'HALB', 'label' => '50 %', 'pct' => '50', 'amount' => '0', 'fixed' => '', 'extras' => '', 'type' => 'participant', 'max' => '0']]);
+swpa_event_store({EID}, swpa_event_sanitize($raw, $cfg));
+$cfg = swpa_event_cfg({EID});
+$g = fn($group, $n = 0) => array_values(array_filter($cfg['items'], fn($i) => $i['group'] === $group))[$n]['key'];
+$tSa = $g('tournament', 0); $tSo = $g('tournament', 3); $w = $g('workshop'); $bSa = $g('buffet', 0); $bSo = $g('buffet', 1); $spec = $g('other');
+$c = fn($x) => swpa_event_code($cfg, $x);
+echo json_encode([
+  'fixed_stored' => $c('HELFER')['fixed'], 'fixed_empty' => $c('FREI')['fixed'],
+  'frei' => swpa_reg_total($cfg, [$tSa, $tSo, $bSa, $bSo], $c('FREI')),
+  'h1' => swpa_reg_total($cfg, [$tSa, $bSa], $c('HELFER')),
+  'h2' => swpa_reg_total($cfg, [$tSa, $tSo, $bSa, $bSo], $c('HELFER')),
+  'hw' => swpa_reg_total($cfg, [$w, $bSa], $c('HELFER')),
+  'hs' => swpa_reg_total($cfg, [$spec, $bSa], $c('HELFER')),
+  'halb1' => swpa_reg_total($cfg, [$tSa, $bSa], $c('HALB')),
+  'halb2' => swpa_reg_total($cfg, [$tSa, $tSo], $c('HALB')),
+  'hlines' => swpa_reg_lines($cfg, ['data' => ['items' => [$tSa, $tSo, $bSa], 'discount' => $c('HELFER')], 'total' => 35, 'lang' => 'de', 'type' => 'helper', 'override' => '']),
+  'old_code' => swpa_reg_total($cfg, [$tSa], ['code' => 'OLD', 'pct' => 50, 'amount' => 0, 'extras' => false]),
+]);
+""")
+ok("fixed price stored / empty stays empty", cp["fixed_stored"] == 20 and cp["fixed_empty"] == "", (cp["fixed_stored"], cp["fixed_empty"]))
+ok("FREI: 2 days + 2 buffets = 0", cp["frei"] == 0, cp["frei"])
+ok("HELFER: 1 tournament day + buffet = 20 + 15", cp["h1"] == 35, cp["h1"])
+ok("HELFER: 2 tournament days + 2 buffets = 20 + 30", cp["h2"] == 50, cp["h2"])
+ok("HELFER: workshop only + buffet = 15", cp["hw"] == 15, cp["hw"])
+ok("HELFER: spectator + buffet = 15", cp["hs"] == 15, cp["hs"])
+ok("HALB: 1 day + buffet = 20 + 15", cp["halb1"] == 35, cp["halb1"])
+ok("HALB: 2 days = 30", cp["halb2"] == 30, cp["halb2"])
+ok("HELFER invoice lines sum to total", abs(sum((l["price"] or 0) for l in cp["hlines"]) - 35) < 0.01, cp["hlines"])
+ok("codes without fixed field still work", cp["old_code"] == 20, cp["old_code"])
+
 
 def register(code="", items=None, last="Muster"):
     body = {"event": "code-test", "lang": "de", "first": "Erika", "last": last, "email": "erika@example.org", "nationality": "DE",

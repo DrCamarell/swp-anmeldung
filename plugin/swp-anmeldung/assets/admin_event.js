@@ -17,6 +17,13 @@
       if (!window.confirm('Alle Positionen dieses Events durch die der Vorlage ersetzen? Ungespeicherte Änderungen auf dieser Seite gehen verloren.')) ev.preventDefault();
       return;
     }
+    if (t.classList.contains('swpa-evdelete-btn')) {
+      var regs = parseInt(t.getAttribute('data-regs') || '0', 10), inv = parseInt(t.getAttribute('data-inv') || '0', 10);
+      if (!window.confirm('Event „' + t.getAttribute('data-title') + '“ endgültig löschen?'
+          + (regs ? ' Dabei werden auch ' + regs + ' Anmeldungen gelöscht' + (inv ? ', davon ' + inv + ' mit Rechnung' : '') + '.' : '')
+          + ' Das lässt sich nicht rückgängig machen.')) ev.preventDefault();
+      return;
+    }
     if (t.classList.contains('swpa-purge-btn')) {
       if (!window.confirm('Anmeldedaten dieses Events endgültig löschen? Das lässt sich nicht rückgängig machen.')) ev.preventDefault();
       return;

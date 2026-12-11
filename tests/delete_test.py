@@ -81,10 +81,30 @@ swpa_invoice_create($id); echo json_encode([swpa_reg_get($id)['invoice']['number
     # wrong nonce is refused
     r = page.request.post(f"{URL}/wp-admin/admin-post.php", form={"action": "swpa_delete", "id": "1", "_wpnonce": "x"})
     ok("delete without valid nonce refused", r.status in (403, 200) and "endgültig gelöscht" not in r.text())
+    # delete an event: refused while active, then deletes event + registrations
+    php(f"$c = swpa_event_cfg({EID}); $c['active'] = true; swpa_event_store({EID}, $c);")
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-events&edit={EID}")
+    ok("active event: no delete button", page.locator("button.swpa-evdelete-btn").count() == 0 and "Nur inaktive Events" in page.content())
+    php(f"$c = swpa_event_cfg({EID}); $c['active'] = false; swpa_event_store({EID}, $c);")
+    regs = php_json(f"echo json_encode(swpa_reg_ids({EID}));")
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-events&edit={EID}")
+    msgs = []
+    page.once("dialog", lambda d: (msgs.append(d.message), d.dismiss()))
+    page.click("button.swpa-evdelete-btn"); page.wait_for_timeout(800)
+    ok("event delete asks with counts", msgs and "Delete-Test" in msgs[0] and f"{len(regs)} Anmeldungen" in msgs[0], msgs)
+    ok("cancel keeps event", exists(EID))
+    page.once("dialog", lambda d: d.accept())
+    page.click("button.swpa-evdelete-btn"); page.wait_for_load_state("networkidle")
+    ok("event deleted", not exists(EID))
+    ok("its registrations deleted", regs and not any(exists(r) for r in regs), regs)
+    ok("event deleted notice", "Event gelöscht" in page.content())
+    other = php("$e = swpa_event_by_slug('test'); echo $e ? 1 : 0;").strip()
+    ok("other events untouched", other == "1")
+
     ok("no JS errors", not js_errors, js_errors)
     b.close()
 
-php(f"foreach (swpa_reg_ids({EID}) as $r) wp_delete_post($r, true); wp_delete_post({EID}, true);")
+php(f"foreach (swpa_reg_ids({EID}) as $r) wp_delete_post($r, true); if (get_post({EID})) wp_delete_post({EID}, true);")
 passed = sum(1 for _, c in results if c)
 print(f"\n{passed}/{len(results)} passed")
 sys.exit(0 if passed == len(results) else 1)

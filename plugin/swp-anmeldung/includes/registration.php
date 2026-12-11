@@ -23,7 +23,7 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
     if ($code !== '') {
         $c = swpa_event_code($cfg, $code);
         if ($c) {
-            $d['discount'] = array_intersect_key($c, array_flip(['code', 'label', 'pct', 'amount', 'extras', 'type', 'max']));
+            $d['discount'] = array_intersect_key($c, array_flip(['code', 'label', 'pct', 'amount', 'fixed', 'extras', 'type', 'max']));
         } else {
             $e['code'] = $t('Der Rabattcode ist ungültig.', 'The discount code is not valid.');
         }
@@ -154,6 +154,7 @@ function swpa_reg_ticket(array $cfg, array $items): float {
 /**
  * Price parts: ticket (day ticket + tournament/workshop items), extras (buffet, rental, other), discount, total.
  * A discount code takes its percentage of the ticket (and of the extras if the code says so) plus its fixed amount, at most that base.
+ * With a fixed price the ticket costs that price if a tournament is booked (otherwise nothing).
  */
 function swpa_reg_price(array $cfg, array $items, ?array $disc = null): array {
     $ticket = swpa_reg_ticket($cfg, $items);
@@ -170,7 +171,18 @@ function swpa_reg_price(array $cfg, array $items, ?array $disc = null): array {
         }
     }
     $discount = 0.0;
-    if ($disc) {
+    if ($disc && ($disc['fixed'] ?? '') !== '') {
+        // fixed price: the ticket costs 'fixed' if a tournament is booked, otherwise nothing; extras only with "auch Extras" (pct/amount)
+        $tour = false;
+        foreach ($items as $k) {
+            $tour = $tour || (swpa_item($cfg, $k)['group'] ?? '') === 'tournament';
+        }
+        $discount = max(0, $ticket - ($tour ? (float) $disc['fixed'] : 0));
+        if (!empty($disc['extras'])) {
+            $discount += min($extras, $extras * (float) $disc['pct'] / 100 + (float) $disc['amount']);
+        }
+        $discount = round($discount, 2);
+    } elseif ($disc) {
         $base = $ticket + (!empty($disc['extras']) ? $extras : 0);
         $discount = round(min($base, $base * (float) $disc['pct'] / 100 + (float) $disc['amount']), 2);
     }
