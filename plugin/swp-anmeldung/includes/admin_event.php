@@ -10,6 +10,7 @@ add_action('admin_post_swpa_event_seed', 'swpa_admin_event_seed');
 add_action('admin_post_swpa_event_consents', 'swpa_admin_event_consents');
 add_action('admin_post_swpa_event_items', 'swpa_admin_event_items');
 add_action('admin_post_swpa_event_delete', 'swpa_admin_event_delete');
+add_action('admin_post_swpa_event_mode', 'swpa_admin_event_mode');
 add_action('admin_post_swpa_event_purge', 'swpa_admin_event_purge');
 add_action('admin_notices', 'swpa_admin_purge_notice');
 
@@ -37,6 +38,8 @@ const SWPA_EVENT_MSGS = [
     'itemsused'=> ['error', 'Es gibt schon Anmeldungen zu diesem Event – Positionen bitte von Hand ändern (Anmeldungen verweisen auf die Positionen).'],
     'evdeleted'=> ['success', 'Event gelöscht.'],
     'evactive' => ['error', 'Ein aktives Event lässt sich nicht löschen. Erst „Anmeldung aktiv“ abschalten und speichern.'],
+    'mode'     => ['success', 'Anmeldestatus geändert.'],
+    'evconfirm'=> ['error', 'Nicht gelöscht: Der eingetippte Kurzname stimmte nicht.'],
     'purged'   => ['success', 'Anmeldedaten gelöscht.'],
     'nopurge'  => ['error', 'Löschen ist erst nach dem Event möglich (letzten Eventtag eintragen).'],
 ];
@@ -223,14 +226,66 @@ function swpa_admin_event_list(): void {
             . '<td><input type="text" readonly class="swpa-copy" value="' . esc_attr('[swp_anmeldung event="' . $e['slug'] . '" lang="de"]') . '">'
             . '<input type="text" readonly class="swpa-copy" value="' . esc_attr('[swp_anmeldung event="' . $e['slug'] . '" lang="en"]') . '"></td>'
             . '<td>' . esc_html($fmt($e['open']) . ' – ' . $fmt($e['close'])) . '</td>'
-            . '<td><span class="swpa-state swpa-state-' . $cls . '">' . esc_html($label) . '</span></td>'
+            . '<td><span class="swpa-state swpa-state-' . $cls . '">' . esc_html($label) . '</span>'
+            . (!empty($e['force_open']) && !empty($e['active']) ? ' <small>(Zeitraum überbrückt)</small>' : '') . '<br>' . swpa_admin_event_mode_links($e, $act) . '</td>'
             . '<td><a href="' . esc_url(admin_url('admin.php?page=swpa&event=' . $e['id'])) . '">' . $n . '</a></td>'
             . '<td><a class="button" href="' . esc_url(swpa_admin_events_url(['edit' => $e['id']])) . '">Bearbeiten</a> '
             . '<a class="button" href="' . esc_url($act('swpa_event_dup', ['id' => $e['id']])) . '">Duplizieren</a> '
             . '<a class="button" target="_blank" href="' . esc_url(swpa_preview_url($e['slug'], 'de')) . '">Vorschau DE</a> '
-            . '<a class="button" target="_blank" href="' . esc_url(swpa_preview_url($e['slug'], 'en')) . '">Vorschau EN</a></td></tr>';
+            . '<a class="button" target="_blank" href="' . esc_url(swpa_preview_url($e['slug'], 'en')) . '">Vorschau EN</a> '
+            . swpa_admin_event_delete_button($e) . '</td></tr>';
     }
     echo '</tbody></table><p class="description">Den Shortcode in die Event-Seite einfügen (Block „Shortcode“). Klick in das Feld markiert den Text zum Kopieren.</p>';
+}
+
+/** Mode links for the event list: off / by registration period / open now. */
+function swpa_admin_event_mode_links(array $e, callable $act): string {
+    $cur = empty($e['active']) ? 'off' : (!empty($e['force_open']) ? 'open' : 'period');
+    $out = [];
+    foreach (['off' => 'Aus', 'period' => 'nach Zeitraum', 'open' => 'jetzt offen'] as $m => $l) {
+        $out[] = $m === $cur ? '<strong class="swpa-mode-cur">' . esc_html($l) . '</strong>'
+            : '<a class="swpa-mode" data-mode="' . $m . '" href="' . esc_url($act('swpa_event_mode', ['id' => $e['id'], 'mode' => $m])) . '">' . esc_html($l) . '</a>';
+    }
+    return '<span class="swpa-modes">' . implode(' | ', $out) . '</span>';
+}
+
+/** Delete button (form) for an event; only inactive events. The slug has to be typed to confirm. */
+function swpa_admin_event_delete_button(array $e): string {
+    if (!empty($e['active'])) {
+        return '';
+    }
+    $ids = swpa_reg_ids($e['id']);
+    $inv = 0;
+    foreach ($ids as $rid) {
+        $inv += get_post_meta($rid, '_swpa_invoice', true) ? 1 : 0;
+    }
+    return '<form method="post" class="swpa-evdelete-form" action="' . esc_url(admin_url('admin-post.php')) . '">'
+        . wp_nonce_field('swpa_event_delete', '_wpnonce', true, false)
+        . '<input type="hidden" name="action" value="swpa_event_delete"><input type="hidden" name="event_id" value="' . (int) $e['id'] . '">'
+        . '<input type="hidden" name="confirm" value="">'
+        . '<button type="submit" class="button button-link-delete swpa-evdelete-btn" data-regs="' . count($ids) . '" data-inv="' . $inv . '" data-title="'
+        . esc_attr($e['title_de']) . '" data-slug="' . esc_attr(swpa_event_confirm_word($e)) . '">Löschen</button></form>';
+}
+
+/** Word that has to be typed to delete an event: its slug, or "loeschen" without slug. */
+function swpa_event_confirm_word(array $e): string {
+    return $e['slug'] !== '' ? $e['slug'] : 'loeschen';
+}
+
+function swpa_admin_event_mode(): void {
+    swpa_admin_event_guard('swpa_event_mode');
+    $id = (int) ($_GET['id'] ?? 0);
+    $cfg = swpa_event_cfg($id);
+    if (!$cfg) {
+        wp_safe_redirect(swpa_admin_events_url(['msg' => 'notfound']));
+        exit;
+    }
+    $mode = sanitize_key((string) ($_GET['mode'] ?? ''));
+    $cfg['active'] = in_array($mode, ['period', 'open'], true);
+    $cfg['force_open'] = $mode === 'open';
+    swpa_event_store($id, $cfg);
+    wp_safe_redirect(swpa_admin_events_url(['msg' => 'mode']));
+    exit;
 }
 
 /** Repeatable table: $cols = [[label, renderer(row, name-prefix)]], rows + a <template> with __i__ as index. */
@@ -291,7 +346,8 @@ function swpa_admin_event_form(array $cfg): void {
         . 'Nach den ersten Rechnungen nicht mehr ändern.</p></td></tr>'
         . '<tr><th>Titel Deutsch / Englisch</th><td>' . $in('cfg[title_de]', $cfg['title_de'], 'class="regular-text" required') . ' ' . $in('cfg[title_en]', $cfg['title_en'], 'class="regular-text"') . '</td></tr>'
         . '<tr><th>Anmeldung aktiv</th><td><label>' . $chk('cfg[active]', $cfg['active']) . ' Formular ist (im Anmeldezeitraum) für alle sichtbar</label>'
-        . '<p class="description">Inaktiv sehen nur Admins das Formular (Vorschau, Testanmeldungen möglich).</p></td></tr>'
+        . '<p class="description">Inaktiv sehen nur Admins das Formular (Vorschau, Testanmeldungen möglich).</p>'
+        . '<label>' . $chk('cfg[force_open]', $cfg['force_open'] ?? false) . ' Anmeldezeitraum ignorieren – Anmeldung sofort offen (solange aktiv)</label></td></tr>'
         . '<tr><th>Anmeldezeitraum</th><td>von <input type="datetime-local" name="cfg[open]" value="' . $v('open') . '"> bis <input type="datetime-local" name="cfg[close]" value="' . $v('close') . '">'
         . '<p class="description">Zeitzone der Website (' . esc_html(wp_timezone_string()) . '). Leer = ohne Grenze.</p></td></tr>'
         . '<tr><th>Letzter Eventtag</th><td><input type="date" name="cfg[end]" value="' . $v('end') . '">'
@@ -460,13 +516,9 @@ function swpa_admin_event_delete_box(array $cfg): void {
         echo '<p class="description">Nur inaktive Events lassen sich löschen: oben „Anmeldung aktiv“ abschalten und speichern.</p>';
         return;
     }
-    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-    wp_nonce_field('swpa_event_delete');
-    echo '<input type="hidden" name="action" value="swpa_event_delete"><input type="hidden" name="event_id" value="' . (int) $cfg['id'] . '">'
-        . '<p>Löscht das Event mit allen ' . count($ids) . ' Anmeldungen (davon ' . $inv . ' mit Rechnung) endgültig. Gedacht für Test-Events. '
+    echo '<p>Löscht das Event mit allen ' . count($ids) . ' Anmeldungen (davon ' . $inv . ' mit Rechnung) endgültig. Gedacht für Test-Events. '
         . 'Rechnungsnummern werden nicht neu vergeben. Nach einem echten Event stattdessen oben „Anmeldedaten löschen“ nutzen (Rechnungsangaben bleiben).</p>'
-        . '<button type="submit" class="button button-link-delete swpa-evdelete-btn" data-regs="' . count($ids) . '" data-inv="' . $inv . '" data-title="'
-        . esc_attr($cfg['title_de']) . '">Event endgültig löschen</button></form>';
+        . str_replace('>Löschen</button>', '>Event endgültig löschen</button>', swpa_admin_event_delete_button($cfg));
 }
 
 function swpa_admin_event_delete(): void {
@@ -479,6 +531,10 @@ function swpa_admin_event_delete(): void {
     }
     if (!empty($cfg['active'])) {
         wp_safe_redirect(swpa_admin_events_url(['edit' => $id, 'msg' => 'evactive']));
+        exit;
+    }
+    if (trim(sanitize_text_field(wp_unslash((string) ($_POST['confirm'] ?? '')))) !== swpa_event_confirm_word($cfg + ['id' => $id])) {
+        wp_safe_redirect(add_query_arg('msg', 'evconfirm', wp_get_referer() ?: swpa_admin_events_url()));
         exit;
     }
     foreach (swpa_reg_ids($id) as $rid) {

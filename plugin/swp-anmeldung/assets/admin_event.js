@@ -19,9 +19,20 @@
     }
     if (t.classList.contains('swpa-evdelete-btn')) {
       var regs = parseInt(t.getAttribute('data-regs') || '0', 10), inv = parseInt(t.getAttribute('data-inv') || '0', 10);
-      if (!window.confirm('Event „' + t.getAttribute('data-title') + '“ endgültig löschen?'
+      var word = t.getAttribute('data-slug');
+      var typed = window.prompt('Event „' + t.getAttribute('data-title') + '“ endgültig löschen?'
           + (regs ? ' Dabei werden auch ' + regs + ' Anmeldungen gelöscht' + (inv ? ', davon ' + inv + ' mit Rechnung' : '') + '.' : '')
-          + ' Das lässt sich nicht rückgängig machen.')) ev.preventDefault();
+          + ' Das lässt sich nicht rückgängig machen.\n\nZum Bestätigen den Kurznamen eintippen: ' + word);
+      if (typed === null || typed.trim() !== word) {
+        ev.preventDefault();
+        if (typed !== null) window.alert('Der Kurzname stimmt nicht – nichts gelöscht.');
+        return;
+      }
+      t.form.querySelector('input[name="confirm"]').value = typed.trim();
+      return;
+    }
+    if (t.classList.contains('swpa-mode') && t.getAttribute('data-mode') === 'open') {
+      if (!window.confirm('Anmeldung jetzt öffnen, unabhängig vom Anmeldezeitraum? Das Formular ist dann für alle sichtbar.')) ev.preventDefault();
       return;
     }
     if (t.classList.contains('swpa-purge-btn')) {

@@ -10,7 +10,7 @@ defined('ABSPATH') || exit;
 
 const SWPA_GITHUB_REPO = 'DrCamarell/swp-anmeldung';
 
-/** Latest release as ['version', 'package', 'url', 'notes', 'date'] or null. Cached 6 h (failures 1 h). */
+/** Latest release as ['version', 'package', 'url', 'notes', 'date'] or null. Cached 6 h (failures 15 min). */
 function swpa_update_release(bool $force = false): ?array {
     $pre = apply_filters('swpa_update_pre_release', null);   // tests
     if ($pre !== null) {
@@ -22,28 +22,54 @@ function swpa_update_release(bool $force = false): ?array {
     if ($cached !== false) {
         return $cached ?: null;
     }
+    $rel = swpa_update_from_api() ?? swpa_update_from_redirect();
+    set_site_transient('swpa_update_release', $rel ?: [], $rel ? 6 * HOUR_IN_SECONDS : 15 * MINUTE_IN_SECONDS);
+    return $rel;
+}
+
+/** Latest release from the GitHub API (with release notes). Null on errors, e.g. rate limit (60 requests/h per IP, shared hosting). */
+function swpa_update_from_api(): ?array {
     $res = wp_remote_get('https://api.github.com/repos/' . SWPA_GITHUB_REPO . '/releases/latest', [
         'timeout' => 10,
         'headers' => ['Accept' => 'application/vnd.github+json', 'User-Agent' => 'swp-anmeldung/' . SWPA_VERSION],
     ]);
-    $rel = null;
-    if (!is_wp_error($res) && wp_remote_retrieve_response_code($res) === 200) {
-        $j = json_decode(wp_remote_retrieve_body($res), true);
-        $ver = ltrim((string) ($j['tag_name'] ?? ''), 'vV');
-        $pkg = '';
-        foreach ((array) ($j['assets'] ?? []) as $a) {
-            if (preg_match('/^swp-anmeldung-[\w.\-]+\.zip$/', (string) ($a['name'] ?? ''))) {
-                $pkg = (string) $a['browser_download_url'];
-                break;
-            }
-        }
-        if (preg_match('/^\d+\.\d+(\.\d+)?$/', $ver) && str_starts_with($pkg, 'https://github.com/' . SWPA_GITHUB_REPO . '/')) {
-            $rel = ['version' => $ver, 'package' => $pkg, 'url' => (string) ($j['html_url'] ?? ''),
-                    'notes' => (string) ($j['body'] ?? ''), 'date' => (string) ($j['published_at'] ?? '')];
+    if (is_wp_error($res) || wp_remote_retrieve_response_code($res) !== 200) {
+        return null;
+    }
+    $j = json_decode(wp_remote_retrieve_body($res), true);
+    $ver = ltrim((string) ($j['tag_name'] ?? ''), 'vV');
+    $pkg = '';
+    foreach ((array) ($j['assets'] ?? []) as $a) {
+        if (preg_match('/^swp-anmeldung-[\w.\-]+\.zip$/', (string) ($a['name'] ?? ''))) {
+            $pkg = (string) $a['browser_download_url'];
+            break;
         }
     }
-    set_site_transient('swpa_update_release', $rel ?: [], $rel ? 6 * HOUR_IN_SECONDS : HOUR_IN_SECONDS);
-    return $rel;
+    if (!preg_match('/^\d+\.\d+(\.\d+)?$/', $ver) || !str_starts_with($pkg, 'https://github.com/' . SWPA_GITHUB_REPO . '/')) {
+        return null;
+    }
+    return ['version' => $ver, 'package' => $pkg, 'url' => (string) ($j['html_url'] ?? ''),
+            'notes' => (string) ($j['body'] ?? ''), 'date' => (string) ($j['published_at'] ?? '')];
+}
+
+/**
+ * Fallback without the API: github.com/<repo>/releases/latest redirects to .../releases/tag/v<version>; the ZIP has a fixed name
+ * (tools/build_zip.py), so the download URL follows from the version. No release notes.
+ */
+function swpa_update_from_redirect(): ?array {
+    $res = wp_remote_head('https://github.com/' . SWPA_GITHUB_REPO . '/releases/latest', [
+        'timeout' => 10, 'redirection' => 0, 'headers' => ['User-Agent' => 'swp-anmeldung/' . SWPA_VERSION],
+    ]);
+    if (is_wp_error($res)) {
+        return null;
+    }
+    $loc = (string) wp_remote_retrieve_header($res, 'location');
+    if (!preg_match('#^https://github\.com/' . preg_quote(SWPA_GITHUB_REPO, '#') . '/releases/tag/v?(\d+\.\d+(?:\.\d+)?)$#', $loc, $m)) {
+        return null;
+    }
+    $ver = $m[1];
+    return ['version' => $ver, 'package' => 'https://github.com/' . SWPA_GITHUB_REPO . "/releases/download/v$ver/swp-anmeldung-$ver.zip",
+            'url' => $loc, 'notes' => '', 'date' => ''];
 }
 
 /** WordPress update check for plugins with Update URI on github.com. */

@@ -17,3 +17,6 @@
 .swpa-ev .swpa-optuse { color: #555; display: block; margin-top: 2px; }
 .swpa-ev .swpa-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 1000px; }
 .swpa-ev .swpa-two textarea { width: 100%; display: block; }
+
+.swpa-ev .swpa-modes { font-size: 12px; }
+.swpa-ev .swpa-evdelete-form { display: inline; }
