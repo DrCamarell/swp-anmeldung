@@ -7,6 +7,13 @@
 .swpa-admin .swpa-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
 .swpa-admin .swpa-count { color: #646970; margin-left: 8px; }
 .swpa-admin .swpa-bulk { margin: 6px 0; }
+.swpa-admin .swpa-selcount { color: #646970; margin-left: 6px; }
+.swpa-admin .swpa-reset { margin-left: 4px; }
+.swpa-admin .swpa-table th.swpa-sort { cursor: pointer; white-space: nowrap; user-select: none; }
+.swpa-admin .swpa-table th.swpa-sort:hover, .swpa-admin .swpa-table th.swpa-sort:focus { color: #2271b1; }
+.swpa-admin .swpa-table th.swpa-sort.sorted { font-weight: 600; }
+.swpa-admin .swpa-table .swpa-ind { font-size: 10px; }
+.swpa-admin .swpa-table .swpa-date { white-space: nowrap; }
 .swpa-admin .swpa-table .num { text-align: right; white-space: nowrap; }
 .swpa-admin .swpa-table .swpa-pos { max-width: 320px; font-size: 12px; }
 .swpa-admin .swpa-cancelled td, .swpa-admin .swpa-cancelled th { opacity: .55; text-decoration: line-through; }

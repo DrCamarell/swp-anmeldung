@@ -102,6 +102,16 @@ function swpa_admin_filtered(array $cfg, array $f): array {
         if (($f['item'] ?? '') !== '' && !in_array($f['item'], $r['data']['items'] ?? [], true)) {
             continue;
         }
+        $cash = ($r['data']['payment'] ?? '') === 'cash';
+        if ((($f['pay'] ?? '') === 'cash' && !$cash) || (($f['pay'] ?? '') === 'transfer' && $cash)) {
+            continue;
+        }
+        if ((($f['checkin'] ?? '') === 'yes' && !$r['checkin']) || (($f['checkin'] ?? '') === 'no' && $r['checkin'])) {
+            continue;
+        }
+        if (($f['club'] ?? '') !== '' && mb_strtolower(trim((string) ($r['data']['club'] ?? ''))) !== mb_strtolower($f['club'])) {
+            continue;
+        }
         if ($q !== '') {
             $hay = mb_strtolower(implode(' ', [$r['data']['first'] ?? '', $r['data']['last'] ?? '', $r['data']['club'] ?? '',
                                                $r['data']['email'] ?? '', $r['invoice']['number'] ?? '']));
@@ -116,7 +126,38 @@ function swpa_admin_filtered(array $cfg, array $f): array {
 
 function swpa_admin_filters_from_request(): array {
     $g = fn($k) => sanitize_text_field(wp_unslash((string) ($_REQUEST[$k] ?? '')));
-    return ['status' => $g('status') ?: 'registered', 'paid' => $g('paid'), 'type' => $g('type'), 'item' => $g('item'), 's' => $g('s')];
+    return ['status' => $g('status') ?: 'registered', 'paid' => $g('paid'), 'type' => $g('type'), 'item' => $g('item'), 's' => $g('s'),
+            'pay' => $g('pay'), 'checkin' => $g('checkin'), 'club' => trim($g('club'))];
+}
+
+/** Sortable columns of the ticket list (key => [label, sort type]); sorting happens client-side in admin.js. */
+const SWPA_LIST_COLS = [
+    'inv' => ['Rechnung', 'str'], 'name' => ['Name', 'str'], 'club' => ['Verein', 'str'], 'type' => ['Typ', 'str'],
+    'pos' => ['Positionen', 'str'], 'amount' => ['Betrag', 'num'], 'pay' => ['Zahlung', 'str'], 'paid' => ['Bezahlt', 'num'],
+    'status' => ['Status', 'str'], 'checkin' => ['Check-in', 'num'], 'date' => ['Angemeldet', 'num'],
+];
+
+/** Sort column + direction from the request (kept in the URL so filtering and bulk actions keep it). */
+function swpa_admin_sort_from_request(): array {
+    $by = sanitize_key((string) ($_GET['orderby'] ?? ''));
+    $order = sanitize_key((string) ($_GET['order'] ?? ''));
+    if (!isset(SWPA_LIST_COLS[$by])) {
+        return ['', ''];
+    }
+    return [$by, $order === 'desc' ? 'desc' : 'asc'];
+}
+
+/** Distinct clubs of an event (case-insensitive), sorted. */
+function swpa_admin_clubs(array $cfg): array {
+    $clubs = [];
+    foreach (swpa_reg_ids($cfg['id']) as $id) {
+        $c = trim((string) (swpa_reg_get($id)['data']['club'] ?? ''));
+        if ($c !== '' && !isset($clubs[mb_strtolower($c)])) {
+            $clubs[mb_strtolower($c)] = $c;
+        }
+    }
+    uasort($clubs, fn($a, $b) => strcasecmp($a, $b));
+    return array_values($clubs);
 }
 
 /* ---------- list page with statistics ---------- */
@@ -137,8 +178,10 @@ function swpa_admin_list_page(): void {
 
     $f = swpa_admin_filters_from_request();
     $regs = swpa_admin_filtered($cfg, $f);
-    // filters
-    echo '<form method="get" class="swpa-filters"><input type="hidden" name="page" value="swpa"><input type="hidden" name="event" value="' . (int) $cfg['id'] . '">';
+    [$orderby, $order] = swpa_admin_sort_from_request();
+    // filters (orderby/order hidden fields are kept up to date by admin.js)
+    echo '<form method="get" class="swpa-filters"><input type="hidden" name="page" value="swpa"><input type="hidden" name="event" value="' . (int) $cfg['id'] . '">'
+        . '<input type="hidden" name="orderby" value="' . esc_attr($orderby) . '"><input type="hidden" name="order" value="' . esc_attr($order) . '">';
     echo '<select name="status">';
     foreach (['registered' => 'aktiv', 'cancelled' => 'storniert', 'all' => 'alle'] as $k => $l) {
         echo '<option value="' . $k . '"' . selected($f['status'], $k, false) . ">$l</option>";
@@ -153,8 +196,22 @@ function swpa_admin_list_page(): void {
     foreach ($cfg['items'] as $it) {
         echo '<option value="' . esc_attr($it['key']) . '"' . selected($f['item'], $it['key'], false) . '>' . esc_html(swpa_admin_item_label($cfg, $it)) . '</option>';
     }
+    echo '</select><select name="pay"><option value="">Zahlung: alle</option><option value="transfer"' . selected($f['pay'], 'transfer', false)
+        . '>Überweisung</option><option value="cash"' . selected($f['pay'], 'cash', false) . '>bar</option></select>';
+    echo '<select name="checkin"><option value="">Check-in: alle</option><option value="yes"' . selected($f['checkin'], 'yes', false)
+        . '>eingecheckt</option><option value="no"' . selected($f['checkin'], 'no', false) . '>nicht eingecheckt</option></select>';
+    echo '<select name="club"><option value="">alle Vereine</option>';
+    $clubs = swpa_admin_clubs($cfg);
+    if ($f['club'] !== '' && !in_array(mb_strtolower($f['club']), array_map('mb_strtolower', $clubs), true)) {
+        $clubs[] = $f['club'];
+    }
+    foreach ($clubs as $c) {
+        echo '<option value="' . esc_attr($c) . '"' . selected(mb_strtolower($f['club']), mb_strtolower($c), false) . '>' . esc_html($c) . '</option>';
+    }
+    $reset = swpa_admin_url('swpa', array_filter(['event' => $cfg['id'], 'orderby' => $orderby, 'order' => $order]));
     echo '</select><input type="search" name="s" value="' . esc_attr($f['s']) . '" placeholder="Name, Verein, E-Mail, Rechnung">'
-        . '<button class="button">Filtern</button> <span class="swpa-count">' . count($regs) . ' Tickets</span></form>';
+        . '<button class="button">Filtern</button> <a class="swpa-reset" href="' . esc_url($reset) . '">Filter zurücksetzen</a>'
+        . ' <span class="swpa-count">' . count($regs) . ' Tickets</span></form>';
 
     // table + bulk
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
@@ -162,10 +219,14 @@ function swpa_admin_list_page(): void {
     echo '<input type="hidden" name="action" value="swpa_bulk"><input type="hidden" name="event" value="' . (int) $cfg['id'] . '">';
     echo '<div class="swpa-bulk"><select name="bulk"><option value="">Aktion für markierte …</option><option value="paid">als bezahlt markieren</option>'
         . '<option value="unpaid">als nicht bezahlt markieren</option><option value="cancel">stornieren</option><option value="restore">wieder aktivieren</option>'
-        . '<option value="mail">E-Mail schreiben</option><option value="delete">endgültig löschen</option></select> <button class="button swpa-bulk-go">Ausführen</button></div>';
-    echo '<table class="widefat striped swpa-table"><thead><tr><td class="check-column"><input type="checkbox" class="swpa-all"></td>'
-        . '<th>Rechnung</th><th>Name</th><th>Verein</th><th>Typ</th><th>Positionen</th><th class="num">Betrag</th><th>Zahlung</th>'
-        . '<th>Bezahlt</th><th>Status</th><th>Check-in</th><th>Aktionen</th></tr></thead><tbody>';
+        . '<option value="mail">E-Mail schreiben</option><option value="delete">endgültig löschen</option></select> <button class="button swpa-bulk-go">Ausführen</button>'
+        . ' <span class="swpa-selcount">0 markiert</span></div>';
+    echo '<table class="widefat striped swpa-table" data-orderby="' . esc_attr($orderby) . '" data-order="' . esc_attr($order) . '"><thead><tr><td class="check-column"><input type="checkbox" class="swpa-all"></td>';
+    foreach (SWPA_LIST_COLS as $k => [$label, $type]) {
+        echo '<th class="swpa-sort' . ($k === 'amount' ? ' num' : '') . '" data-col="' . esc_attr($k) . '" data-type="' . esc_attr($type) . '" tabindex="0" title="Sortieren">'
+            . esc_html($label) . '<span class="swpa-ind"></span></th>';
+    }
+    echo '<th>Aktionen</th></tr></thead><tbody>';
     foreach ($regs as $r) {
         $d = $r['data'];
         $pos = [];
@@ -176,23 +237,31 @@ function swpa_admin_list_page(): void {
             }
         }
         $edit = swpa_admin_url('swpa-edit', ['id' => $r['id'], 'event' => $cfg['id']]);
-        echo '<tr' . ($r['status'] === 'cancelled' ? ' class="swpa-cancelled"' : '') . '>'
+        $name = ($d['last'] ?? '') . ', ' . ($d['first'] ?? '');
+        $type = SWPA_TYPES[$r['type']] ?? $r['type'];
+        $pay = ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung';
+        $status = SWPA_STATUS[$r['status']] ?? $r['status'];
+        $ts = strtotime($r['created']);
+        $ds = fn($v) => ' data-sort="' . esc_attr((string) $v) . '"';
+        echo '<tr data-id="' . (int) $r['id'] . '"' . ($r['status'] === 'cancelled' ? ' class="swpa-cancelled"' : '') . '>'
             . '<th class="check-column"><input type="checkbox" name="ids[]" value="' . (int) $r['id'] . '"></th>'
-            . '<td>' . esc_html($r['invoice']['number'] ?? '–') . '</td>'
-            . '<td><a href="' . esc_url($edit) . '"><strong>' . esc_html(($d['last'] ?? '') . ', ' . ($d['first'] ?? '')) . '</strong></a><br><small>' . esc_html($d['email'] ?? '') . '</small></td>'
-            . '<td>' . esc_html($d['club'] ?? '') . '</td>'
-            . '<td>' . esc_html(SWPA_TYPES[$r['type']] ?? $r['type']) . '</td>'
-            . '<td class="swpa-pos">' . esc_html(implode(', ', $pos)) . '</td>'
-            . '<td class="num">' . esc_html(swpa_money($r['total'])) . '</td>'
-            . '<td>' . esc_html(($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung') . '</td>'
-            . '<td>' . swpa_admin_toggle($r, 'paid') . '</td>'
-            . '<td>' . esc_html(SWPA_STATUS[$r['status']] ?? $r['status']) . '</td>'
-            . '<td>' . swpa_admin_toggle($r, 'checkin') . '</td>'
+            . '<td' . $ds($r['invoice']['number'] ?? '') . '>' . esc_html($r['invoice']['number'] ?? '–') . '</td>'
+            . '<td' . $ds($name) . '><a href="' . esc_url($edit) . '"><strong>' . esc_html($name) . '</strong></a><br><small>' . esc_html($d['email'] ?? '') . '</small></td>'
+            . '<td' . $ds($d['club'] ?? '') . '>' . esc_html($d['club'] ?? '') . '</td>'
+            . '<td' . $ds($type) . '>' . esc_html($type) . '</td>'
+            . '<td class="swpa-pos"' . $ds(implode(', ', $pos)) . '>' . esc_html(implode(', ', $pos)) . '</td>'
+            . '<td class="num"' . $ds(round($r['total'], 2)) . '>' . esc_html(swpa_money($r['total'])) . '</td>'
+            . '<td' . $ds($pay) . '>' . esc_html($pay) . '</td>'
+            . '<td' . $ds($r['total'] <= 0 ? -1 : (int) $r['paid']) . '>' . swpa_admin_toggle($r, 'paid') . '</td>'
+            . '<td' . $ds($status) . '>' . esc_html($status) . '</td>'
+            . '<td' . $ds((int) $r['checkin']) . '>' . swpa_admin_toggle($r, 'checkin') . '</td>'
+            . '<td' . $ds($ts ?: 0) . ' class="swpa-date">' . esc_html($ts ? date('d.m.Y H:i', $ts) : '') . '</td>'
             . '<td><a href="' . esc_url($edit) . '">Bearbeiten</a>'
+            . ' | <a class="swpa-maillink" href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'ids' => $r['id']])) . '">E-Mail</a>'
             . ($r['invoice'] ? ' | <a href="' . esc_url(swpa_admin_pdf_url($r['id'])) . '">PDF</a>' : '') . '</td></tr>';
     }
     if (!$regs) {
-        echo '<tr><td colspan="12">Keine Anmeldungen.</td></tr>';
+        echo '<tr><td colspan="13">Keine Anmeldungen.</td></tr>';
     }
     echo '</tbody></table></form></div>';
 }
@@ -300,7 +369,8 @@ add_action('admin_post_swpa_bulk', function () {
     $ids = array_map('intval', (array) ($_POST['ids'] ?? []));
     $bulk = sanitize_key((string) ($_POST['bulk'] ?? ''));
     $event = (int) ($_POST['event'] ?? 0);
-    $back = wp_get_referer() ?: swpa_admin_url('swpa', ['event' => $event]);
+    // back to the same filtered/sorted list (the referer carries filters and orderby/order; admin.js keeps it current)
+    $back = remove_query_arg(['swpa_msg', 'swpa_err'], wp_get_referer() ?: swpa_admin_url('swpa', ['event' => $event]));
     if (!$ids || $bulk === '') {
         wp_safe_redirect(add_query_arg('swpa_err', 'Nichts markiert oder keine Aktion gewählt.', $back));
         exit;
