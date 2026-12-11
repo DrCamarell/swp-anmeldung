@@ -35,15 +35,18 @@ function swpa_event_template(): array {
         // discount codes: code, label, percent and/or amount off, also on extras (buffet, rental), ticket type, max. uses (0 = unlimited)
         'codes'    => [],
         'items'    => [
-            $it('tournament', $sa, 'Seitschwert Offen', 'Sidesword Open', 0),
-            $it('tournament', $sa, 'Seitschwert Damen+', 'Sidesword Women+', 0, 0, true),
-            $it('tournament', $so, 'Rapier Offen', 'Rapier Open', 0),
-            $it('tournament', $so, 'Rapier Damen+', 'Rapier Women+', 0, 0, true),
-            $it('workshop', $sa, 'Workshop Samstag', 'Workshop Saturday', 0),
-            $it('workshop', $so, 'Workshop Sonntag', 'Workshop Sunday', 0),
+            // Saturday: rapier, sidesword beginners (nylon swords provided), workshops
+            $it('tournament', $sa, 'Rapier Offen', 'Rapier Open', 0),
+            $it('tournament', $sa, 'Rapier Damen+', 'Rapier Women+', 0, 0, true),
+            $it('tournament', $sa, 'Seitschwert Anfänger (Nylonschwerter werden gestellt)', 'Sidesword Beginners (nylon swords provided)', 0),
+            $it('workshop', $sa, 'Workshop 1 (Samstag)', 'Workshop 1 (Saturday)', 0),
+            $it('workshop', $sa, 'Workshop 2 (Samstag)', 'Workshop 2 (Saturday)', 0),
+            // Sunday: sidesword open/women+, Spada a la Bolognese (companion weapons, nylon provided)
+            $it('tournament', $so, 'Seitschwert Offen', 'Sidesword Open', 0),
+            $it('tournament', $so, 'Seitschwert Damen+', 'Sidesword Women+', 0, 0, true),
+            $it('tournament', $so, 'Spada a la Bolognese – Begleitwaffen (Nylonwaffen werden gestellt)', 'Spada a la Bolognese – companion weapons (nylon weapons provided)', 0),
             $it('buffet', $sa, 'Mittagsbuffet Samstag', 'Lunch buffet Saturday', 15),
             $it('buffet', $so, 'Mittagsbuffet Sonntag', 'Lunch buffet Sunday', 15),
-            $it('rental', $sa, 'Leih-Stahlseitschwert (Abnutzungsgebühr, nur fürs Turnier)', 'Loaner steel sidesword (wear fee, tournament only)', 20),
             $it('other', $sa, 'Besucher/in Samstag (ohne Turnier/Workshop)', 'Spectator Saturday (no tournament/workshop)', 0),
             $it('other', $so, 'Besucher/in Sonntag (ohne Turnier/Workshop)', 'Spectator Sunday (no tournament/workshop)', 0),
         ],
@@ -174,6 +177,30 @@ function swpa_event_consents_from_template(int $id): bool {
     }
     $cfg['consents'] = swpa_event_template()['consents'];
     return (bool) swpa_event_store($id, $cfg);
+}
+
+/**
+ * Replace the items (tournaments, workshops, buffet, rental, spectators) of an event with those of the current template.
+ * Template days are mapped to the event's days by position. Only without registrations (they reference item keys).
+ */
+function swpa_event_items_from_template(int $id): string {
+    $cfg = swpa_event_cfg($id);
+    if (!$cfg) {
+        return 'notfound';
+    }
+    if (swpa_reg_ids($id)) {
+        return 'itemsused';
+    }
+    $tpl = swpa_event_template();
+    $map = [];
+    foreach ($tpl['days'] as $i => $d) {
+        if (!isset($cfg['days'][$i])) {
+            $cfg['days'][$i] = $d;
+        }
+        $map[$d['key']] = $cfg['days'][$i]['key'];
+    }
+    $cfg['items'] = array_map(fn($it) => ['day' => $map[$it['day']] ?? ''] + $it, $tpl['items']);
+    return swpa_event_store($id, $cfg) ? 'items' : 'notfound';
 }
 
 function swpa_item(array $cfg, string $key): ?array {

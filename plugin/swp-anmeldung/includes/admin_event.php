@@ -8,6 +8,7 @@ add_action('admin_post_swpa_event_new', 'swpa_admin_event_new');
 add_action('admin_post_swpa_event_dup', 'swpa_admin_event_dup');
 add_action('admin_post_swpa_event_seed', 'swpa_admin_event_seed');
 add_action('admin_post_swpa_event_consents', 'swpa_admin_event_consents');
+add_action('admin_post_swpa_event_items', 'swpa_admin_event_items');
 add_action('admin_post_swpa_event_purge', 'swpa_admin_event_purge');
 add_action('admin_notices', 'swpa_admin_purge_notice');
 
@@ -31,6 +32,8 @@ const SWPA_EVENT_MSGS = [
     'noslug'   => ['error', 'Bitte einen Kurznamen angeben (z.B. tds-2027).'],
     'notfound' => ['error', 'Event nicht gefunden.'],
     'consents' => ['success', 'Zustimmungen aus der aktuellen Vorlage übernommen. Bitte Texte und Links prüfen (z.B. Code of Conduct, Stornofrist).'],
+    'items'    => ['success', 'Positionen aus der aktuellen Vorlage übernommen. Bitte Preise, Plätze und Texte prüfen.'],
+    'itemsused'=> ['error', 'Es gibt schon Anmeldungen zu diesem Event – Positionen bitte von Hand ändern (Anmeldungen verweisen auf die Positionen).'],
     'purged'   => ['success', 'Anmeldedaten gelöscht.'],
     'nopurge'  => ['error', 'Löschen ist erst nach dem Event möglich (letzten Eventtag eintragen).'],
 ];
@@ -99,6 +102,14 @@ function swpa_admin_event_consents(): void {
     $id = (int) ($_POST['event_id'] ?? 0);
     $ok = swpa_event_consents_from_template($id);
     wp_safe_redirect(swpa_admin_events_url($ok ? ['edit' => $id, 'msg' => 'consents'] : ['msg' => 'notfound']) . '#swpa-rep-consents');
+    exit;
+}
+
+function swpa_admin_event_items(): void {
+    swpa_admin_event_guard('swpa_event_items');
+    $id = (int) ($_POST['event_id'] ?? 0);
+    $msg = swpa_event_items_from_template($id);
+    wp_safe_redirect(swpa_admin_events_url($msg === 'notfound' ? ['msg' => 'notfound'] : ['edit' => $id, 'msg' => $msg]) . '#swpa-rep-items');
     exit;
 }
 
@@ -337,8 +348,15 @@ function swpa_admin_event_form(array $cfg): void {
         ['Plätze', fn($r, $p) => '<input type="number" min="0" class="swpa-num" name="' . $p . '[cap]" value="' . (int) ($r['cap'] ?? 0) . '" title="0 = unbegrenzt">'],
         ['Damen+', fn($r, $p) => $chk("{$p}[women]", $r['women'] ?? false)],
     ], $cfg['items'], ['key' => '', 'group' => 'tournament', 'day' => '', 'de' => '', 'en' => '', 'price' => 0, 'cap' => 0, 'women' => false],
-        'Turniere und Workshops mit Preis 0 sind im Tagesticket enthalten. Plätze 0 = unbegrenzt. Leihwaffen gibt es nur zusammen mit einem Turnier am selben Tag. Zeilen ohne deutschen Text werden beim Speichern entfernt.',
+        'Turniere und Workshops mit Preis 0 sind im Tagesticket enthalten. Plätze 0 = unbegrenzt. Leihwaffen gibt es nur zusammen mit einem Turnier am selben Tag (im Text sagen, für welches Turnier). Zeilen ohne deutschen Text werden beim Speichern entfernt.',
         fn($r) => $usage['items'][$r['key'] ?? ''] ?? 0);
+    $regs = count(swpa_reg_ids($id));
+    $tplItems = array_map(fn($i) => [$i['group'], $i['de']], swpa_event_template()['items']);
+    $sameItems = array_map(fn($i) => [$i['group'], $i['de']], $cfg['items']) === $tplItems;
+    echo '<p><button type="submit" form="swpa-items-tpl" class="button swpa-items-tpl"' . ($regs ? ' disabled' : '') . '>Positionen aus Vorlage übernehmen</button> '
+        . '<span class="description">' . ($sameItems ? 'Entspricht der Vorlage.' : '<strong>Weicht von der aktuellen Vorlage ab.</strong>')
+        . ($regs ? ' Nicht möglich, weil es schon Anmeldungen gibt.'
+            : ' Ersetzt alle Positionen dieses Events durch die der Vorlage (Tage nach Reihenfolge); ungespeicherte Änderungen gehen verloren.') . '</span></p>';
 
     // discount codes
     $typeSel = function ($r, $p) {
@@ -414,6 +432,9 @@ function swpa_admin_event_form(array $cfg): void {
             : '<strong>Weicht von der aktuellen Vorlage ab.</strong>') . ' Ersetzt alle Zustimmungen dieses Events durch die der Vorlage; ungespeicherte Änderungen oben gehen verloren.</span></p>';
 
     echo '<p class="submit"><button type="submit" class="button button-primary button-large">Event speichern</button></p></form>';
+    echo '<form method="post" id="swpa-items-tpl" action="' . esc_url(admin_url('admin-post.php')) . '">';
+    wp_nonce_field('swpa_event_items');
+    echo '<input type="hidden" name="action" value="swpa_event_items"><input type="hidden" name="event_id" value="' . (int) $id . '"></form>';
     echo '<form method="post" id="swpa-consents-tpl" action="' . esc_url(admin_url('admin-post.php')) . '">';
     wp_nonce_field('swpa_event_consents');
     echo '<input type="hidden" name="action" value="swpa_event_consents"><input type="hidden" name="event_id" value="' . (int) $id . '"></form>';

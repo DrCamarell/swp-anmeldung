@@ -38,7 +38,7 @@ $eid = swpa_event_store(0, $clean);
 $cfg = swpa_event_cfg($eid);
 $k = fn($group, $n = 0) => array_values(array_filter($cfg['items'], fn($i) => $i['group'] === $group))[$n]['key'];
 echo json_encode(['eid' => $eid, 'abbr' => $cfg['abbr'], 'codes' => array_column($cfg['codes'], 'code'), 'ddhf' => count($cfg['ddhf']),
-    'tour' => $k('tournament'), 'ws1' => $k('workshop', 0), 'ws2' => $k('workshop', 1), 'buffet' => $k('buffet'),
+    'tour' => $k('tournament'), 'tour_so' => $k('tournament', 3), 'ws1' => $k('workshop', 0), 'ws2' => $k('workshop', 1), 'buffet' => $k('buffet'),
     'example' => swpa_invoice_number_example($cfg), 'consent' => $cfg['consents'][0]['de']]);
 """)
 EID = info["eid"]
@@ -53,14 +53,15 @@ php(f"$c = swpa_event_cfg({EID}); $c['abbr'] = 'CT'; swpa_event_store({EID}, $c)
 
 prices = php_json(f"""
 $cfg = swpa_event_cfg({EID});
-$t = '{info['tour']}'; $w1 = '{info['ws1']}'; $w2 = '{info['ws2']}'; $b = '{info['buffet']}';
+$t = '{info['tour']}'; $ts = '{info['tour_so']}'; $w1 = '{info['ws1']}'; $w2 = '{info['ws2']}'; $b = '{info['buffet']}';
 $five = swpa_event_code($cfg, 'five'); $orga = swpa_event_code($cfg, 'ORGA27');
 echo json_encode([
   'tour1' => swpa_reg_total($cfg, [$t]),
   'ws1' => swpa_reg_total($cfg, [$w1]),
   'ws2' => swpa_reg_total($cfg, [$w1, $w2]),
   'ws_buffet' => swpa_reg_total($cfg, [$w1, $b]),
-  'mixed' => swpa_reg_total($cfg, [$t, $w2]),
+  'mixed' => swpa_reg_total($cfg, [$ts, $w2]),
+  'same_day' => swpa_reg_total($cfg, [$t, $w1, $w2]),
   'orga_buffet' => swpa_reg_total($cfg, [$t, $b], $orga),
   'five_buffet' => swpa_reg_total($cfg, [$w1, $b], $five),
   'five_small' => swpa_reg_price($cfg, [$w1], ['code' => 'X', 'pct' => 0, 'amount' => 100, 'extras' => false])['total'],
@@ -69,9 +70,10 @@ echo json_encode([
 """)
 ok("tournament day ticket 40", prices["tour1"] == 40, prices["tour1"])
 ok("workshop only 1 day = 50 % (20)", prices["ws1"] == 20, prices["ws1"])
-ok("workshop only 2 days = 50 % (30)", prices["ws2"] == 30, prices["ws2"])
+ok("both Saturday workshops = 1 day, 50 % (20)", prices["ws2"] == 20, prices["ws2"])
+ok("tournament + both workshops same day = 1-day ticket (40)", prices["same_day"] == 40, prices["same_day"])
 ok("workshop + buffet: buffet full price (35)", prices["ws_buffet"] == 35, prices["ws_buffet"])
-ok("tournament + workshop other day = full 2-day ticket (60)", prices["mixed"] == 60, prices["mixed"])
+ok("Sunday tournament + Saturday workshop = full 2-day ticket (60)", prices["mixed"] == 60, prices["mixed"])
 ok("100 % code on ticket only: buffet still paid (15)", prices["orga_buffet"] == 15, prices["orga_buffet"])
 ok("5 EUR code incl. extras (30)", prices["five_buffet"] == 30, prices["five_buffet"])
 ok("discount never makes total negative", prices["five_small"] == 0, prices["five_small"])

@@ -39,6 +39,7 @@ $a = $mk('Alpha', true); $b = $mk('Beta', true); $c = $mk('Gamma', false);
 $c2 = swpa_event_template(); $c2['slug'] = 'consent-test'; $c2['title_de'] = 'Consent-Test';
 $c2['consents'] = [['key' => 'ddhf', 'type' => 'check', 'required' => true, 'url' => '', 'de' => 'alt DDHF', 'en' => 'old'],
                    ['key' => 'privacy', 'type' => 'check', 'required' => true, 'url' => '', 'de' => 'alt Datenschutz', 'en' => 'old']];
+$c2['items'] = [['key' => 'olditem', 'group' => 'workshop', 'day' => $c2['days'][1]['key'], 'de' => 'Workshop Sonntag', 'en' => 'Workshop Sunday', 'price' => 0, 'cap' => 0, 'women' => false]];
 $cid = swpa_event_store(0, $c2);
 echo json_encode(['eid' => $eid, 'a' => $a, 'b' => $b, 'c' => $c, 'cid' => $cid,
                   'due' => wp_date('Y-m-d', swpa_event_purge_due_ts(swpa_event_cfg($eid)))]);
@@ -68,6 +69,24 @@ with sync_playwright() as p:
     tpl = php_json("echo json_encode(array_column(swpa_event_template()['consents'], 'key'));")
     ok("consents replaced by template", keys == tpl, keys)
     ok("success notice + 'entspricht'", "aus der aktuellen Vorlage übernommen" in page.content() and "Entspricht der Vorlage" in page.content())
+
+    # items from template
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-events&edit={CID}")
+    ok("items button enabled without registrations", page.locator("button.swpa-items-tpl").is_enabled())
+    page.once("dialog", lambda d: d.accept())
+    page.locator("button.swpa-items-tpl").click(); page.wait_for_load_state("networkidle")
+    it = php_json(f"""$c = swpa_event_cfg({CID}); $t = swpa_event_template(); $dk = array_column($c['days'], 'key');
+    echo json_encode(['labels' => array_column($c['items'], 'de'), 'tpl' => array_column($t['items'], 'de'),
+      'days_ok' => !array_filter($c['items'], fn($i) => !in_array($i['day'], $dk, true)),
+      'rental' => array_values(array_map(fn($i) => array_search($i['day'], $dk), array_filter($c['items'], fn($i) => $i['group'] === 'rental')))]);""")
+    ok("items replaced by template", it["labels"] == it["tpl"], it["labels"])
+    ok("item days mapped to the event's days", it["days_ok"])
+    ok("template without rental", it["rental"] == [], it["rental"])
+    ok("items notice", "Positionen aus der aktuellen Vorlage übernommen" in page.content())
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa-events&edit={EID}")
+    ok("items button disabled with registrations", page.locator("button.swpa-items-tpl").is_disabled())
+    r = php(f"echo swpa_event_items_from_template({EID});")
+    ok("items from template refused with registrations", r.strip() == "itemsused", r)
 
     # purge reminder + deletion
     page.goto(f"{URL}/wp-admin/admin.php?page=swpa")

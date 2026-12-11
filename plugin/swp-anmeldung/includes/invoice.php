@@ -112,7 +112,7 @@ function swpa_invoice_sample_pdf(): string {
         'address' => ['Erika Musterfrau', 'Musterstraße 1', '12345 Musterstadt', 'Deutschland'],
         'event' => 'Beispiel-Event', 'participant' => 'Erika Musterfrau, Musterverein',
         'lines' => [['label' => '2 Tage: Samstag, Sonntag (Turnier und/oder Workshop)', 'price' => 60.0],
-                    ['label' => 'Seitschwert Offen (Samstag)', 'price' => null],
+                    ['label' => 'Seitschwert Offen (Sonntag)', 'price' => null],
                     ['label' => 'Mittagsbuffet Samstag', 'price' => 15.0],
                     ['label' => 'Rabatt (BEISPIEL)', 'price' => -7.5]],
         'total' => 67.5, 'payment' => 'transfer', 'paid' => false, 'pay_days' => 14, 'reference' => "$n Musterfrau",

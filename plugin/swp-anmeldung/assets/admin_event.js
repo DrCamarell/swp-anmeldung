@@ -13,6 +13,10 @@
           + ' Ungespeicherte Änderungen auf dieser Seite gehen verloren.')) ev.preventDefault();
       return;
     }
+    if (t.classList.contains('swpa-items-tpl')) {
+      if (!window.confirm('Alle Positionen dieses Events durch die der Vorlage ersetzen? Ungespeicherte Änderungen auf dieser Seite gehen verloren.')) ev.preventDefault();
+      return;
+    }
     if (t.classList.contains('swpa-purge-btn')) {
       if (!window.confirm('Anmeldedaten dieses Events endgültig löschen? Das lässt sich nicht rückgängig machen.')) ev.preventDefault();
       return;
