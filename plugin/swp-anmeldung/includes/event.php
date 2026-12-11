@@ -420,6 +420,9 @@ function swpa_event_store(int $id, array $cfg): int {
     }
     update_post_meta($id, '_swpa_cfg', $cfg);
     update_post_meta($id, '_swpa_slug', $cfg['slug']);
+    if (function_exists('swpa_page_cache_purge')) {
+        swpa_page_cache_purge();   // the form shows the event: no old static copies
+    }
     return (int) $id;
 }
 
