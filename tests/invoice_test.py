@@ -46,6 +46,7 @@ ok("abbreviation sanitized", info["abbr"] == "CT2027", info["abbr"])
 ok("codes normalized, duplicates dropped", info["codes"] == ["ORGA27", "FIVE"], info["codes"])
 ok("template: no DDHF ranking field", info["ddhf"] == 0)
 ok("template consent without DDHF club sentence", "Ist mein Verein im DDHF" not in info["consent"])
+ok("template consent: DDHF ranking only for DDHF clubs", "nur, wenn der angegebene Verein Mitglied im DDHF ist" in info["consent"])
 ok("number example with abbreviation", info["example"] == "TST-CT20272027-XXX", info["example"])
 
 # use a short abbreviation from here on
