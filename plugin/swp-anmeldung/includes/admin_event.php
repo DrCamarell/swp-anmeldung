@@ -185,6 +185,9 @@ function swpa_admin_events_page(): void {
     }
     wp_enqueue_style('swpa-admin-event', SWPA_URL . 'assets/admin_event.css', [], SWPA_VERSION);
     wp_enqueue_script('swpa-admin-event', SWPA_URL . 'assets/admin_event.js', [], SWPA_VERSION, true);
+    if (!empty($_GET['edit'])) {
+        wp_enqueue_media();
+    }
     echo '<div class="wrap swpa-ev">';
     $msg = sanitize_key($_GET['msg'] ?? '');
     if (isset(SWPA_EVENT_MSGS[$msg])) {
@@ -391,7 +394,7 @@ function swpa_admin_event_pages_cell(array $e, callable $act): string {
             $p = $pages[$l];
             $out .= '<div class="swpa-formpage">Seite ' . $label . ': <a target="_blank" href="' . esc_url(get_permalink($p)) . '">' . esc_html(get_permalink($p)) . '</a>'
                 . ($p->post_status !== 'publish' ? ' <small>(' . esc_html(get_post_status_object($p->post_status)->label ?? $p->post_status) . ')</small>' : '')
-                . ' · <a href="' . esc_url(get_edit_post_link($p->ID, 'url')) . '">bearbeiten</a></div>';
+                . ' · <a href="' . esc_url((string) get_edit_post_link($p->ID, 'url')) . '">bearbeiten</a></div>';
         }
     }
     if (count($pages) < 2 && $e['slug'] !== '') {
@@ -478,7 +481,7 @@ function swpa_admin_event_form(array $cfg): void {
         . '<tr><th>Anmeldung aktiv</th><td><label>' . $chk('cfg[active]', $cfg['active']) . ' Formular ist (im Anmeldezeitraum) für alle sichtbar</label>'
         . '<p class="description">Inaktiv sehen nur Admins das Formular (Vorschau, Testanmeldungen möglich).</p>'
         . '<label>' . $chk('cfg[force_open]', $cfg['force_open'] ?? false) . ' Anmeldezeitraum ignorieren – Anmeldung sofort offen (solange aktiv)</label><br>'
-        . '<label>' . $chk('cfg[test]', $cfg['test'] ?? false) . ' Testmodus – Formular öffentlich offen, Anmeldungen als Test markiert (Rechnungsnummern TEST-…, „TESTLAUF“ auf Rechnung und in Mails)</label></td></tr>'
+        . '<label>' . $chk('cfg[test]', $cfg['test'] ?? false) . ' Testmodus – nur eingeloggte Admins sehen das Formular und können es absenden; ihre Anmeldungen sind als Test markiert (Rechnungsnummern TEST-…, „TESTLAUF“ auf Rechnung und in Mails). Besucher sehen den normalen Stand (z.B. „Die Anmeldung öffnet am …“).</label></td></tr>'
         . '<tr><th>Anmeldezeitraum</th><td>von <input type="datetime-local" name="cfg[open]" value="' . $v('open') . '"> bis <input type="datetime-local" name="cfg[close]" value="' . $v('close') . '">'
         . '<p class="description">Zeitzone der Website (' . esc_html(wp_timezone_string()) . '). Leer = ohne Grenze.</p></td></tr>'
         . '<tr><th>Letzter Eventtag</th><td><input type="date" name="cfg[end]" value="' . $v('end') . '">'
@@ -537,7 +540,10 @@ function swpa_admin_event_form(array $cfg): void {
         ['Preis €', fn($r, $p) => '<input type="text" inputmode="decimal" class="swpa-num" name="' . $p . '[price]" value="' . esc_attr(str_replace('.', ',', (string) ($r['price'] ?? 0))) . '">'],
         ['Plätze', fn($r, $p) => '<input type="number" min="0" class="swpa-num" name="' . $p . '[cap]" value="' . (int) ($r['cap'] ?? 0) . '" title="0 = unbegrenzt">'],
         ['Damen+', fn($r, $p) => $chk("{$p}[women]", $r['women'] ?? false)],
-    ], $cfg['items'], ['key' => '', 'group' => 'tournament', 'day' => '', 'de' => '', 'en' => '', 'price' => 0, 'cap' => 0, 'women' => false],
+        ['DDHF/HR', fn($r, $p) => '<span title="Turnier zählt für DDHF-Rangliste/HEMA Ratings (dann ist die Zustimmung „bei DDHF/HR-Turnier“ Pflicht)">' . $chk("{$p}[ddhf]", $r['ddhf'] ?? true) . '</span>'],
+        ['TdS-Liga', fn($r, $p) => '<span title="Turnier zählt für die TdS-Liga (dann ist die Zustimmung „bei TdS-Liga-Turnier“ Pflicht)">' . $chk("{$p}[liga]", $r['liga'] ?? true) . '</span>'],
+        ['Hinweis DE / EN (optional)', fn($r, $p) => $in("{$p}[help_de]", $r['help_de'] ?? '', 'placeholder="Deutsch"') . $in("{$p}[help_en]", $r['help_en'] ?? '', 'placeholder="Englisch"')],
+    ], $cfg['items'], ['key' => '', 'group' => 'tournament', 'day' => '', 'de' => '', 'en' => '', 'price' => 0, 'cap' => 0, 'women' => false, 'help_de' => '', 'help_en' => '', 'ddhf' => true, 'liga' => true],
         'Turniere und Workshops mit Preis 0 sind im Tagesticket enthalten. Plätze 0 = unbegrenzt. Leihwaffen gibt es nur zusammen mit einem Turnier am selben Tag (im Text sagen, für welches Turnier). Zeilen ohne deutschen Text werden beim Speichern entfernt.',
         fn($r) => $usage['items'][$r['key'] ?? ''] ?? 0);
     $regs = count(swpa_reg_ids($id));
@@ -547,6 +553,8 @@ function swpa_admin_event_form(array $cfg): void {
         . '<span class="description">' . ($sameItems ? 'Entspricht der Vorlage.' : '<strong>Weicht von der aktuellen Vorlage ab.</strong>')
         . ($regs ? ' Nicht möglich, weil es schon Anmeldungen gibt.'
             : ' Ersetzt alle Positionen dieses Events durch die der Vorlage (Tage nach Reihenfolge); ungespeicherte Änderungen gehen verloren.') . '</span></p>';
+
+    swpa_admin_event_shirt_section($cfg, $in, $hid, $chk);
 
     // discount codes
     $typeSel = function ($r, $p) {
@@ -613,11 +621,19 @@ function swpa_admin_event_form(array $cfg): void {
         ['Art', fn($r, $p) => $hid($r, $p) . '<select name="' . $p . '[type]"><option value="check"' . selected($r['type'] ?? 'check', 'check', false) . '>Häkchen</option>'
             . '<option value="yesno"' . selected($r['type'] ?? 'check', 'yesno', false) . '>Ja/Nein wählen</option></select>'],
         ['Pflicht', fn($r, $p) => $chk("{$p}[required]", $r['required'] ?? false)],
+        ['gilt', function ($r, $p) {
+            $h = '<select name="' . $p . '[when]">';
+            foreach (SWPA_CONSENT_WHEN as $k => $l) {
+                $h .= '<option value="' . esc_attr($k) . '"' . selected($r['when'] ?? '', $k, false) . '>' . esc_html($l) . '</option>';
+            }
+            return $h . '</select>';
+        }],
         ['Text DE / EN', fn($r, $p) => '<textarea name="' . $p . '[de]" rows="3" placeholder="Deutsch">' . esc_textarea($r['de'] ?? '') . '</textarea>'
             . '<textarea name="' . $p . '[en]" rows="3" placeholder="Englisch">' . esc_textarea($r['en'] ?? '') . '</textarea>'],
         ['Link zum Dokument', fn($r, $p) => '<input type="url" name="' . $p . '[url]" value="' . esc_attr($r['url'] ?? '') . '" placeholder="https://…">'],
-    ], $cfg['consents'], ['key' => '', 'type' => 'check', 'required' => false, 'de' => '', 'en' => '', 'url' => ''],
-        '„Häkchen“ + Pflicht = muss angehakt werden; ohne Pflicht = freiwillig. „Ja/Nein wählen“ = man muss sich aktiv entscheiden (z.B. Fotos). Beim Datenschutz wird zusätzlich der Link zur Datenschutzerklärung angezeigt.');
+    ], $cfg['consents'], ['key' => '', 'type' => 'check', 'required' => false, 'when' => '', 'de' => '', 'en' => '', 'url' => ''],
+        '„gilt“: Die Zustimmung erscheint (und ist ggf. Pflicht) nur, wenn ein passendes Turnier gewählt ist – „bei DDHF/HR-Turnier“ bzw. „bei TdS-Liga-Turnier“ richtet sich nach den Häkchen DDHF/HR und TdS-Liga bei den Positionen. '
+        . '„Häkchen“ + Pflicht = muss angehakt werden; ohne Pflicht = freiwillig. „Ja/Nein wählen“ = man muss sich aktiv entscheiden (z.B. Fotos). Beim Datenschutz wird zusätzlich der Link zur Datenschutzerklärung angezeigt.');
     $tplKeys = array_column(swpa_event_template()['consents'], 'key');
     $same = array_column($cfg['consents'], 'key') === $tplKeys;
     echo '<p><button type="submit" form="swpa-consents-tpl" class="button swpa-consents-tpl" data-used="' . (int) $usage['total'] . '">Zustimmungen aus Vorlage übernehmen</button> '
@@ -633,6 +649,45 @@ function swpa_admin_event_form(array $cfg): void {
     echo '<input type="hidden" name="action" value="swpa_event_consents"><input type="hidden" name="event_id" value="' . (int) $id . '"></form>';
     swpa_admin_event_purge_box($cfg);
     swpa_admin_event_delete_box($cfg);
+}
+
+/** Event editor: optional event shirt (price, cuts and sizes, order deadline, mockups, text preview). */
+function swpa_admin_event_shirt_section(array $cfg, callable $in, callable $hid, callable $chk): void {
+    $s = swpa_shirt_cfg($cfg);
+    $n = fn($k) => esc_attr(str_replace('.', ',', (string) $s[$k]));
+    $until = swpa_shirt_until_ts($cfg);
+    $media = function (string $k, string $label) use ($s) {
+        $url = $s[$k] ? wp_get_attachment_image_url((int) $s[$k], 'medium') : '';
+        return '<div class="swpa-media"><input type="hidden" name="cfg[shirt][' . $k . ']" value="' . (int) $s[$k] . '">'
+            . '<img src="' . esc_url($url) . '" alt="" style="max-height:140px;' . ($url ? '' : 'display:none') . '"><br>'
+            . '<button type="button" class="button swpa-media-pick">' . esc_html($label) . ' wählen</button> <button type="button" class="button-link swpa-media-clear">entfernen</button></div>';
+    };
+    echo '<h2 id="swpa-shirt">Event-Shirt (optional)</h2><table class="form-table"><tbody>'
+        . '<tr><th>Shirt anbieten</th><td><label>' . $chk('cfg[shirt][on]', $s['on']) . ' Im Formular Shirts zum Bestellen anbieten</label>'
+        . '<p class="description">Mehrere Shirts pro Anmeldung möglich, jedes mit Schnitt, Größe und optionalem Text hinten. Shirts werden nie rabattiert; auch Freitickets (Orga, Helfer) zahlen sie. '
+        . 'Übersicht für die Sammelbestellung: Anmeldungen → Shirts.</p></td></tr>'
+        . '<tr><th>Bezeichnung DE / EN</th><td>' . $in('cfg[shirt][de]', $s['de'], 'class="regular-text"') . ' ' . $in('cfg[shirt][en]', $s['en'], 'class="regular-text"') . '</td></tr>'
+        . '<tr><th>Preis pro Shirt €</th><td><input type="text" inputmode="decimal" class="small-text" name="cfg[shirt][price]" value="' . $n('price') . '"> '
+        . ' Aufpreis für Text hinten € <input type="text" inputmode="decimal" class="small-text" name="cfg[shirt][name_price]" value="' . $n('name_price') . '">'
+        . ' <span class="description">(0 = ohne Aufpreis)</span></td></tr>'
+        . '<tr><th>Text hinten</th><td>höchstens <input type="number" min="1" max="40" class="small-text" name="cfg[shirt][name_max]" value="' . (int) $s['name_max'] . '"> Zeichen; '
+        . 'höchstens <input type="number" min="1" max="20" class="small-text" name="cfg[shirt][max]" value="' . (int) $s['max'] . '"> Shirts pro Anmeldung</td></tr>'
+        . '<tr><th>Bestellbar bis</th><td><input type="date" name="cfg[shirt][until]" value="' . esc_attr($s['until']) . '">'
+        . '<p class="description">Leer = 14 Tage vor dem letzten Eventtag. Aktuell: <strong>' . esc_html($until ? wp_date('d.m.Y', $until) : 'ohne Frist (kein letzter Eventtag eingetragen)') . '</strong>. '
+        . 'Danach verschwindet der Shirt-Teil aus dem Formular; im Backend lassen sich Shirts weiter eintragen.</p></td></tr>'
+        . '<tr><th>Infotext DE / EN</th><td><div class="swpa-two"><label>Deutsch<textarea name="cfg[shirt][info_de]" rows="3">' . esc_textarea($s['info_de']) . '</textarea></label>'
+        . '<label>Englisch<textarea name="cfg[shirt][info_en]" rows="3">' . esc_textarea($s['info_en']) . '</textarea></label></div>'
+        . '<p class="description">z.B. Material, Farbe, Größentabelle, Lieferung beim Event.</p></td></tr>'
+        . '<tr><th>Mockups</th><td><div class="swpa-two">' . $media('img_front', 'Bild vorne') . $media('img_back', 'Bild hinten') . '</div>'
+        . '<p class="description">Auf dem Bild hinten erscheint beim Tippen der Text als Vorschau. Position = Mitte des Textes in % der Bildbreite/-höhe, Größe in % der Bildbreite.</p>'
+        . 'Text: links <input type="text" class="small-text" name="cfg[shirt][text_x]" value="' . $n('text_x') . '"> % · oben <input type="text" class="small-text" name="cfg[shirt][text_y]" value="' . $n('text_y') . '"> % · '
+        . 'Größe <input type="text" class="small-text" name="cfg[shirt][text_size]" value="' . $n('text_size') . '"> % · Farbe <input type="color" name="cfg[shirt][text_color]" value="' . esc_attr($s['text_color']) . '"></td></tr>'
+        . '</tbody></table>';
+    swpa_admin_repeater('shirt_cuts', 'Shirt: Schnitte und Größen', [
+        ['Deutsch', fn($r, $p) => $hid($r, $p) . $in("{$p}[de]", $r['de'] ?? '', 'placeholder="Unisex"')],
+        ['Englisch', fn($r, $p) => $in("{$p}[en]", $r['en'] ?? '', 'placeholder="Unisex"')],
+        ['Größen (mit Komma getrennt)', fn($r, $p) => $in("{$p}[sizes]", implode(', ', (array) ($r['sizes'] ?? [])), 'class="large-text" placeholder="XS, S, M, L, XL, XXL"')],
+    ], $s['cuts'], ['key' => '', 'de' => '', 'en' => '', 'sizes' => []], 'Zeilen ohne deutschen Text oder ohne Größen werden beim Speichern entfernt.');
 }
 
 /** Delete an event with all its registrations (only inactive events). */

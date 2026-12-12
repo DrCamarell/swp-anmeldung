@@ -32,7 +32,7 @@
       return;
     }
     if (t.classList.contains('swpa-mode') && t.getAttribute('data-mode') === 'test') {
-      if (!window.confirm('Testmodus einschalten? Das Formular ist dann für alle sichtbar und offen; Anmeldungen werden als TESTLAUF markiert (eigene Rechnungsnummern TEST-…).')) ev.preventDefault();
+      if (!window.confirm('Testmodus einschalten? Nur eingeloggte Admins sehen dann das Formular; ihre Anmeldungen werden als TESTLAUF markiert (eigene Rechnungsnummern TEST-…). Besucher sehen den normalen Stand nach Anmeldezeitraum.')) ev.preventDefault();
     }
     if (t.classList.contains('swpa-deltests')) {
       if (!window.confirm(t.getAttribute('data-n') + ' Testanmeldungen endgültig löschen?')) ev.preventDefault();
@@ -92,3 +92,20 @@
     }
   });
 })();
+
+/* media picker for the shirt mockups (event editor) */
+document.querySelectorAll('.swpa-ev .swpa-media').forEach(function (box) {
+  var input = box.querySelector('input'), img = box.querySelector('img');
+  box.querySelector('.swpa-media-pick').addEventListener('click', function () {
+    if (!window.wp || !wp.media) return;
+    var frame = wp.media({ title: 'Bild wählen', library: { type: 'image' }, multiple: false });
+    frame.on('select', function () {
+      var a = frame.state().get('selection').first().toJSON();
+      input.value = a.id;
+      img.src = (a.sizes && a.sizes.medium ? a.sizes.medium.url : a.url);
+      img.style.display = '';
+    });
+    frame.open();
+  });
+  box.querySelector('.swpa-media-clear').addEventListener('click', function () { input.value = '0'; img.style.display = 'none'; });
+});

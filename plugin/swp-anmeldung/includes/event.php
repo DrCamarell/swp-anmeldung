@@ -16,8 +16,10 @@ function swpa_register_types(): void {
 function swpa_event_template(): array {
     $sa = swpa_key();
     $so = swpa_key();
-    $it = fn($group, $day, $de, $en, $price, $cap = 0, $women = false) =>
-        ['key' => swpa_key(), 'group' => $group, 'day' => $day, 'de' => $de, 'en' => $en, 'price' => $price, 'cap' => $cap, 'women' => $women];
+    // ddhf/liga: a tournament counts for the DDHF ranking / HEMA Ratings resp. the TdS league (decides which transfer consents are needed)
+    $it = fn($group, $day, $de, $en, $price, $cap = 0, $women = false, $help_de = '', $help_en = '', $ddhf = true, $liga = true) =>
+        ['key' => swpa_key(), 'group' => $group, 'day' => $day, 'de' => $de, 'en' => $en, 'price' => $price, 'cap' => $cap, 'women' => $women,
+         'help_de' => $help_de, 'help_en' => $help_en, 'ddhf' => $ddhf, 'liga' => $liga];
     $opt = fn(...$o) => array_map(fn($x) => ['key' => swpa_key(), 'de' => $x[0], 'en' => $x[1]], $o);
     return [
         'slug'     => '',
@@ -38,13 +40,15 @@ function swpa_event_template(): array {
             // Saturday: rapier, sidesword beginners (nylon swords provided), workshops
             $it('tournament', $sa, 'Rapier Offen', 'Rapier Open', 0),
             $it('tournament', $sa, 'Rapier Damen+', 'Rapier Women+', 0, 0, true),
-            $it('tournament', $sa, 'Seitschwert Anfänger (Nylonschwerter werden gestellt)', 'Sidesword Beginners (nylon swords provided)', 0),
+            $it('tournament', $sa, 'Seitschwert Anfänger (Nylonschwerter werden gestellt)', 'Sidesword Beginners (nylon swords provided)', 0, 0, false,
+                'Für Anfänger*innen: weniger als 2 Jahre Fechterfahrung und höchstens 1 Turnier bisher. Details auf der Event-Seite.',
+                'For beginners: less than 2 years of fencing experience and at most 1 tournament so far. Details on the event page.', false),
             $it('workshop', $sa, 'Workshop 1 (Samstag)', 'Workshop 1 (Saturday)', 0),
             $it('workshop', $sa, 'Workshop 2 (Samstag)', 'Workshop 2 (Saturday)', 0),
             // Sunday: sidesword open/women+, Spada a la Bolognese (companion weapons, nylon provided)
             $it('tournament', $so, 'Seitschwert Offen', 'Sidesword Open', 0),
             $it('tournament', $so, 'Seitschwert Damen+', 'Sidesword Women+', 0, 0, true),
-            $it('tournament', $so, 'Spada a la Bolognese – Begleitwaffen (Nylonwaffen werden gestellt)', 'Spada a la Bolognese – companion weapons (nylon weapons provided)', 0),
+            $it('tournament', $so, 'Spada a la Bolognese – Begleitwaffen (Nylonwaffen werden gestellt)', 'Spada a la Bolognese – companion weapons (nylon weapons provided)', 0, 0, false, '', '', false),
             $it('buffet', $sa, 'Mittagsbuffet Samstag', 'Lunch buffet Saturday', 15),
             $it('buffet', $so, 'Mittagsbuffet Sonntag', 'Lunch buffet Sunday', 15),
             $it('other', $sa, 'Besucher/in Samstag (ohne Turnier/Workshop)', 'Spectator Saturday (no tournament/workshop)', 0),
@@ -67,16 +71,16 @@ function swpa_event_template(): array {
         // type 'check' = checkbox (required or optional), 'yesno' = must actively choose yes or no
         'consents' => [
             // results transfer as in the DDHF Teilnahmedokument v5: acknowledgement (required) + opt-outs (optional)
-            ['key' => 'ddhfhr', 'type' => 'check', 'required' => true, 'url' => 'https://ddhf.de/wp-content/uploads/2024/12/DDHF-Teilnahmedokument_v5.pdf',
+            ['key' => 'ddhfhr', 'type' => 'check', 'required' => true, 'when' => 'ddhf', 'url' => 'https://ddhf.de/wp-content/uploads/2024/12/DDHF-Teilnahmedokument_v5.pdf',
              'de' => 'Weitergabe an DDHF und HEMA Ratings: Ich nehme zur Kenntnis, dass meine Turnierergebnisse sowie mein Name, meine Nationalität und meine Vereinszugehörigkeit an den DDHF und an HEMA Ratings (www.hemaratings.com) übermittelt werden; HEMA Ratings verarbeitet sie gemäß seiner Datenschutzrichtlinie. Die Organisatoren prüfen die Daten vor der Veröffentlichung auf Richtigkeit. In die DDHF-Rangliste kommen meine Ergebnisse nur, wenn der angegebene Verein Mitglied im DDHF ist. Die Ergebnisse dürfen vom Veranstalter, den teilnehmenden Vereinen und dem DDHF veröffentlicht werden (Websites, soziale Medien).',
              'en' => 'Transfer to the DDHF and HEMA Ratings: I acknowledge that my tournament results together with my name, nationality and club are sent to the DDHF and to HEMA Ratings (www.hemaratings.com), which processes them under its own privacy policy. The organisers check the data for accuracy before publication. My results only enter the DDHF ranking if the club I state is a DDHF member. The results may be published by the organiser, the participating clubs and the DDHF (websites, social media).'],
-            ['key' => 'hranon', 'type' => 'check', 'required' => false, 'url' => '',
+            ['key' => 'hranon', 'type' => 'check', 'required' => false, 'when' => 'ddhf', 'url' => '',
              'de' => 'Optional: Ich wünsche die Anonymisierung meines Profils bei HEMA Ratings. Der Veranstalter stellt dafür einen Antrag bei HEMA Ratings, der auch bereits gespeicherte Daten umfasst; die Anonymisierung selbst kann er nicht durchführen oder überprüfen.',
              'en' => 'Optional: I request the anonymisation of my profile on HEMA Ratings. The organiser will submit a request to HEMA Ratings, also covering data already stored there; the organiser cannot carry out or verify the anonymisation itself.'],
-            ['key' => 'liga', 'type' => 'check', 'required' => true, 'url' => '',
+            ['key' => 'liga', 'type' => 'check', 'required' => true, 'when' => 'liga', 'url' => '',
              'de' => 'Weitergabe an die TdS-Liga: Ich nehme zur Kenntnis, dass meine Turnierergebnisse sowie mein Name, meine Nationalität und meine Vereinszugehörigkeit an die TdS-Liga (La Lega del Torneo di Spada) übermittelt und in der Liga-Rangliste auf schildwache-potsdam.de veröffentlicht werden. Die TdS-Liga wertet die Ergebnisse des Torneo di Spada und seiner internationalen Partnerturniere gemeinsam aus; verantwortlich ist Schildwache Potsdam e.V.',
              'en' => 'Transfer to the TdS league: I acknowledge that my tournament results together with my name, nationality and club are passed on to the TdS league (La Lega del Torneo di Spada) and published in the league ranking on schildwache-potsdam.de. The TdS league ranks the results of the Torneo di Spada and its international partner tournaments together; Schildwache Potsdam e.V. is responsible.'],
-            ['key' => 'ligaanon', 'type' => 'check', 'required' => false, 'url' => '',
+            ['key' => 'ligaanon', 'type' => 'check', 'required' => false, 'when' => 'liga', 'url' => '',
              'de' => 'Optional: Ich wünsche, dass ich in der TdS-Liga-Rangliste anonym geführt werde (ohne Name, Nationalität und Verein). Meine Ergebnisse zählen weiter für die Wertung, weil sie auch die Platzierungen der anderen bestimmen. Die Turnierergebnisse dürfen dennoch vom Veranstalter veröffentlicht werden.',
              'en' => 'Optional: I want to be listed anonymously in the TdS league ranking (without name, nationality and club). My results still count, because they also determine the placings of the others. The tournament results may still be published by the organiser.'],
             // liability only for intent/gross negligence, statutory liability for injuries: a blanket exclusion would be void (§ 309 Nr. 7 BGB)
@@ -97,6 +101,7 @@ function swpa_event_template(): array {
              'en' => 'I agree that my data is used for planning the event and that I am contacted by e-mail about updates (no spam, we promise).'],
         ],
         'emergency' => true,   // ask for an emergency contact (required with tournament/workshop)
+        'shirt'    => swpa_shirt_defaults(),
         'payments' => ['transfer', 'cash'],
         'pay_days' => 14,
         'privacy_url' => '',
@@ -112,7 +117,37 @@ function swpa_event_cfg(int $id): ?array {
     $cfg = is_array($cfg) ? $cfg : swpa_event_template();
     $cfg['id'] = $id;
     $cfg['title_de'] = $cfg['title_de'] ?: $p->post_title;
+    // events saved before consents had a condition: the transfer consents of the template only apply with a matching tournament
+    foreach ($cfg['consents'] ?? [] as $i => $c) {
+        if (!isset($c['when'])) {
+            $cfg['consents'][$i]['when'] = SWPA_CONSENT_WHEN_DEFAULT[$c['key'] ?? ''] ?? '';
+        }
+    }
     return $cfg;
+}
+
+/** Condition of a consent: '' always, 'tournament' with any tournament, 'ddhf' / 'liga' with a tournament that counts for it. */
+const SWPA_CONSENT_WHEN = ['' => 'immer', 'tournament' => 'bei Turnier', 'ddhf' => 'bei DDHF/HR-Turnier', 'liga' => 'bei TdS-Liga-Turnier'];
+const SWPA_CONSENT_WHEN_DEFAULT = ['ddhfhr' => 'ddhf', 'hranon' => 'ddhf', 'liga' => 'liga', 'ligaanon' => 'liga'];
+
+/** Does a tournament item count for the DDHF/HEMA Ratings ('ddhf') or the TdS league ('liga')? Missing flag = yes. */
+function swpa_item_counts_for(array $it, string $what): bool {
+    return ($it['group'] ?? '') === 'tournament' && ($it[$what] ?? true);
+}
+
+/** Is a consent relevant for a selection of items (see SWPA_CONSENT_WHEN)? */
+function swpa_consent_relevant(array $cfg, array $c, array $items): bool {
+    $when = (string) ($c['when'] ?? '');
+    if ($when === '') {
+        return true;
+    }
+    foreach ($items as $k) {
+        $it = swpa_item($cfg, (string) $k);
+        if ($it && ($when === 'tournament' ? $it['group'] === 'tournament' : swpa_item_counts_for($it, $when))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function swpa_event_by_slug(string $slug): ?array {
@@ -127,12 +162,88 @@ function swpa_event_list(): array {
     return array_values(array_filter(array_map('swpa_event_cfg', $ids)));
 }
 
-/** 'open', 'before', 'after' or 'inactive'. */
+/** Optional event shirt: off by default; prices are placeholders to be set in the event editor. */
+function swpa_shirt_defaults(): array {
+    return [
+        'on' => false,
+        'de' => 'Event-Shirt', 'en' => 'Event shirt',
+        'info_de' => '', 'info_en' => '',
+        'price' => 0.0,          // per shirt
+        'name_price' => 0.0,     // surcharge for a name/text on the back (0 = free)
+        'name_max' => 15,        // max. characters of the text
+        'max' => 5,              // shirts per registration
+        'until' => '',           // last order day (Y-m-d); '' = last event day minus 14 days
+        'cuts' => [
+            ['key' => 'unisex', 'de' => 'Unisex', 'en' => 'Unisex', 'sizes' => ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL']],
+            ['key' => 'fitted', 'de' => 'Tailliert', 'en' => 'Fitted', 'sizes' => ['XS', 'S', 'M', 'L', 'XL', 'XXL']],
+        ],
+        'img_front' => 0, 'img_back' => 0,   // mockup images (media library)
+        // live preview of the text on the back mockup: centre position and font size in % of the image width/height, colour
+        'text_x' => 50, 'text_y' => 22, 'text_size' => 8, 'text_color' => '#ffffff',
+    ];
+}
+
+/** Shirt settings of an event, completed with the defaults (events saved before the shirt existed). */
+function swpa_shirt_cfg(array $cfg): array {
+    $s = array_replace(swpa_shirt_defaults(), (array) ($cfg['shirt'] ?? []));
+    $s['cuts'] = array_values(array_filter((array) $s['cuts'], fn($c) => !empty($c['key']) && !empty($c['sizes'])));
+    return $s;
+}
+
+/** Last moment shirts can be ordered (site time, 23:59:59 of the order day). 0 = no limit known. */
+function swpa_shirt_until_ts(array $cfg): int {
+    $s = swpa_shirt_cfg($cfg);
+    if ($s['until'] !== '') {
+        return swpa_local_ts($s['until'] . 'T23:59') + 59;
+    }
+    if (!empty($cfg['end'])) {
+        return swpa_local_ts(wp_date('Y-m-d', swpa_local_ts($cfg['end'] . 'T12:00') - 14 * DAY_IN_SECONDS) . 'T23:59') + 59;
+    }
+    return 0;
+}
+
+/** Can shirts be ordered in the public form right now? */
+function swpa_shirt_open(array $cfg): bool {
+    $s = swpa_shirt_cfg($cfg);
+    $until = swpa_shirt_until_ts($cfg);
+    return $s['on'] && $s['cuts'] && (!$until || time() <= $until);
+}
+
+function swpa_shirt_cut(array $cfg, string $key): ?array {
+    foreach (swpa_shirt_cfg($cfg)['cuts'] as $c) {
+        if ($c['key'] === $key) {
+            return $c;
+        }
+    }
+    return null;
+}
+
+/** Price of one shirt (with surcharge if it has a text). */
+function swpa_shirt_price(array $cfg, array $shirt): float {
+    $s = swpa_shirt_cfg($cfg);
+    return round((float) $s['price'] + (trim((string) ($shirt['name'] ?? '')) !== '' ? (float) $s['name_price'] : 0), 2);
+}
+
+/** Label of one shirt for invoice, mails and lists, e.g. "Event-Shirt Unisex, Gr. M, Name: „Erika“". */
+function swpa_shirt_label(array $cfg, array $shirt, string $lang): string {
+    $s = swpa_shirt_cfg($cfg);
+    $cut = swpa_shirt_cut($cfg, (string) ($shirt['cut'] ?? ''));
+    $l = swpa_t($lang, $s['de'], $s['en'] !== '' ? $s['en'] : $s['de'])
+        . ($cut ? ' ' . swpa_t($lang, $cut['de'], $cut['en'] !== '' ? $cut['en'] : $cut['de']) : '')
+        . ', ' . swpa_t($lang, 'Gr. ', 'size ') . ($shirt['size'] ?? '');
+    $name = trim((string) ($shirt['name'] ?? ''));
+    return $name !== '' ? $l . ', ' . swpa_t($lang, 'Aufdruck: „', 'print: “') . $name . swpa_t($lang, '“', '”') : $l;
+}
+
+/** 'open', 'before', 'after' or 'inactive'. Test mode opens the form only for admins; everyone else sees the normal state. */
 function swpa_event_state(array $cfg): string {
     if (empty($cfg['active'])) {
         return 'inactive';
     }
-    if (!empty($cfg['force_open']) || !empty($cfg['test'])) {
+    if (!empty($cfg['test']) && current_user_can(SWPA_CAP)) {
+        return 'open';
+    }
+    if (!empty($cfg['force_open'])) {
         return 'open';   // switched on by hand: registration period is ignored
     }
     $now = time();
@@ -272,6 +383,8 @@ function swpa_event_sanitize(array $raw, array $old): array {
             'price' => round(max(0, (float) str_replace(',', '.', (string) ($it['price'] ?? 0))), 2),
             'cap'   => max(0, (int) ($it['cap'] ?? 0)),
             'women' => !empty($it['women']),
+            'help_de' => $txt($it['help_de'] ?? ''), 'help_en' => $txt($it['help_en'] ?? ''),
+            'ddhf'  => !empty($it['ddhf']), 'liga' => !empty($it['liga']),
         ];
     }
     $seen = [];
@@ -302,6 +415,7 @@ function swpa_event_sanitize(array $raw, array $old): array {
     foreach ((array) ($raw['consents'] ?? []) as $c) {
         if (trim((string) ($c['de'] ?? '')) !== '') {
             $cfg['consents'][] = ['key' => $key($c['key'] ?? ''), 'required' => !empty($c['required']),
+                                  'when' => isset(SWPA_CONSENT_WHEN[$c['when'] ?? '']) ? (string) ($c['when'] ?? '') : '',
                                   'type' => ($c['type'] ?? '') === 'yesno' ? 'yesno' : 'check',
                                   'url' => esc_url_raw(wp_unslash((string) ($c['url'] ?? ''))),
                                   'de' => sanitize_textarea_field(wp_unslash((string) $c['de'])),
@@ -322,7 +436,40 @@ function swpa_event_sanitize(array $raw, array $old): array {
     if (!$cfg['payments']) {
         $cfg['payments'] = ['transfer'];
     }
+    $cfg['shirt'] = swpa_shirt_sanitize((array) ($raw['shirt'] ?? []), (array) ($raw['shirt_cuts'] ?? []), swpa_shirt_cfg($old));
     return $cfg;
+}
+
+function swpa_shirt_sanitize(array $raw, array $cuts, array $old): array {
+    $txt = fn($v) => sanitize_text_field(wp_unslash((string) $v));
+    $num = fn($v) => round(max(0, (float) str_replace(',', '.', (string) $v)), 2);
+    $color = sanitize_hex_color((string) ($raw['text_color'] ?? '')) ?: '#ffffff';
+    $s = [
+        'on' => !empty($raw['on']),
+        'de' => $txt($raw['de'] ?? '') ?: 'Event-Shirt', 'en' => $txt($raw['en'] ?? ''),
+        'info_de' => wp_kses_post(wp_unslash((string) ($raw['info_de'] ?? ''))), 'info_en' => wp_kses_post(wp_unslash((string) ($raw['info_en'] ?? ''))),
+        'price' => $num($raw['price'] ?? 0), 'name_price' => $num($raw['name_price'] ?? 0),
+        'name_max' => max(1, min(40, (int) ($raw['name_max'] ?? 15))),
+        'max' => max(1, min(20, (int) ($raw['max'] ?? 5))),
+        'until' => preg_match('/^\d{4}-\d\d-\d\d$/', (string) ($raw['until'] ?? '')) ? $raw['until'] : '',
+        'cuts' => [],
+        'img_front' => absint($raw['img_front'] ?? 0), 'img_back' => absint($raw['img_back'] ?? 0),
+        'text_x' => max(0, min(100, (float) str_replace(',', '.', (string) ($raw['text_x'] ?? 50)))),
+        'text_y' => max(0, min(100, (float) str_replace(',', '.', (string) ($raw['text_y'] ?? 22)))),
+        'text_size' => max(1, min(30, (float) str_replace(',', '.', (string) ($raw['text_size'] ?? 8)))),
+        'text_color' => $color,
+    ];
+    foreach ($cuts as $c) {
+        $de = $txt($c['de'] ?? '');
+        $sizes = array_values(array_unique(array_filter(array_map(fn($x) => mb_substr(trim(sanitize_text_field($x)), 0, 10),
+            explode(',', wp_unslash((string) ($c['sizes'] ?? '')))), fn($x) => $x !== '')));
+        if ($de === '' || !$sizes) {
+            continue;
+        }
+        $k = (string) ($c['key'] ?? '');
+        $s['cuts'][] = ['key' => preg_match('/^[a-z0-9]{2,16}$/', $k) ? $k : swpa_key(), 'de' => $de, 'en' => $txt($c['en'] ?? ''), 'sizes' => $sizes];
+    }
+    return $s;
 }
 
 /** Discount code as typed: upper case, without spaces, A-Z 0-9 - _ only. */

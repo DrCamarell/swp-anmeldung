@@ -53,7 +53,8 @@ def fill_billing(page):
 
 def consents(page, photos="yes"):
     for cb in page.locator("label.swpa-check input[type=checkbox]").all():
-        cb.check()
+        if cb.is_visible():   # transfer consents are hidden without a matching tournament
+            cb.check()
     page.locator(f"input[name='consents[photos]'][value={photos}]").check()
 
 

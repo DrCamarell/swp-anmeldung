@@ -17,8 +17,30 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
         'bill_name' => $s('bill_name'), 'bill_street' => $s('bill_street'), 'bill_zip' => $s('bill_zip', 12),
         'bill_city' => $s('bill_city'), 'bill_country' => $s('bill_country', 60),
         'ec_name' => $s('ec_name'), 'ec_phone' => $s('ec_phone', 40),
-        'payment' => $s('payment', 16), 'items' => [], 'answers' => [], 'consents' => [], 'discount' => null,
+        'payment' => $s('payment', 16), 'items' => [], 'answers' => [], 'consents' => [], 'discount' => null, 'shirts' => [],
     ];
+    // shirts: rows without size and text are ignored (empty rows of the backend form)
+    $sc = swpa_shirt_cfg($cfg);
+    foreach (array_values((array) ($in['shirts'] ?? [])) as $row) {
+        $row = (array) $row;
+        $size = mb_substr(trim(sanitize_text_field((string) ($row['size'] ?? ''))), 0, 10);
+        $name = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]/u', '', sanitize_text_field((string) ($row['name'] ?? '')))), 0, (int) $sc['name_max']);
+        if ($size === '' && $name === '') {
+            continue;
+        }
+        $cut = swpa_shirt_cut($cfg, (string) ($row['cut'] ?? ''));
+        if (!$cut || !in_array($size, $cut['sizes'], true)) {
+            $e['shirts'] = $t('Bitte für jedes Shirt Schnitt und Größe wählen.', 'Please choose cut and size for every shirt.');
+            continue;
+        }
+        $d['shirts'][] = ['cut' => $cut['key'], 'size' => $size, 'name' => $name];
+    }
+    if (count($d['shirts']) > (int) $sc['max']) {
+        $e['shirts'] = $t("Höchstens {$sc['max']} Shirts pro Anmeldung.", "At most {$sc['max']} shirts per registration.");
+    }
+    if ($d['shirts'] && !swpa_shirt_open($cfg)) {
+        $e['shirts_closed'] = $t('Shirts können nicht mehr bestellt werden.', 'Shirts can no longer be ordered.');
+    }
     $code = swpa_code_norm((string) ($in['code'] ?? ''));
     if ($code !== '') {
         $c = swpa_event_code($cfg, $code);
@@ -98,6 +120,11 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
     $given = (array) ($in['consents'] ?? []);
     foreach ($cfg['consents'] as $c) {
         $v = (string) ($given[$c['key']] ?? '');
+        if (!swpa_consent_relevant($cfg, $c, $d['items'])) {
+            // not needed for this selection (e.g. results transfer without a matching tournament): not asked, stored as not given
+            $d['consents'][$c['key']] = ($c['type'] ?? 'check') === 'yesno' ? '' : 'no';
+            continue;
+        }
         if (($c['type'] ?? 'check') === 'yesno') {
             $d['consents'][$c['key']] = $v === 'yes' ? 'yes' : ($v === 'no' ? 'no' : '');
             if ($c['required'] && $d['consents'][$c['key']] === '') {
@@ -156,8 +183,12 @@ function swpa_reg_ticket(array $cfg, array $items): float {
  * A discount code takes its percentage of the ticket (and of the extras if the code says so) plus its fixed amount, at most that base.
  * With a fixed price the ticket costs that price if a tournament is booked (otherwise nothing).
  */
-function swpa_reg_price(array $cfg, array $items, ?array $disc = null): array {
+function swpa_reg_price(array $cfg, array $items, ?array $disc = null, array $shirts = []): array {
     $ticket = swpa_reg_ticket($cfg, $items);
+    $shirtSum = 0.0;   // shirts are never discounted
+    foreach ($shirts as $sh) {
+        $shirtSum += swpa_shirt_price($cfg, (array) $sh);
+    }
     $extras = 0.0;
     foreach ($items as $k) {
         $it = swpa_item($cfg, $k);
@@ -186,12 +217,12 @@ function swpa_reg_price(array $cfg, array $items, ?array $disc = null): array {
         $base = $ticket + (!empty($disc['extras']) ? $extras : 0);
         $discount = round(min($base, $base * (float) $disc['pct'] / 100 + (float) $disc['amount']), 2);
     }
-    return ['ticket' => round($ticket, 2), 'extras' => round($extras, 2), 'discount' => $discount,
-            'total' => round($ticket + $extras - $discount, 2)];
+    return ['ticket' => round($ticket, 2), 'extras' => round($extras, 2), 'discount' => $discount, 'shirts' => round($shirtSum, 2),
+            'total' => round($ticket + $extras - $discount + $shirtSum, 2)];
 }
 
-function swpa_reg_total(array $cfg, array $items, ?array $disc = null): float {
-    return swpa_reg_price($cfg, $items, $disc)['total'];
+function swpa_reg_total(array $cfg, array $items, ?array $disc = null, array $shirts = []): float {
+    return swpa_reg_price($cfg, $items, $disc, $shirts)['total'];
 }
 
 /** Active registrations of an event that used a discount code. */
@@ -291,7 +322,7 @@ function swpa_reg_create(array $cfg, array $in, string $lang): array {
         if (is_wp_error($id)) {
             return ['ok' => false, 'errors' => ['form' => 'Speichern fehlgeschlagen / saving failed']];
         }
-        $total = swpa_reg_total($cfg, $d['items'], $disc);
+        $total = swpa_reg_total($cfg, $d['items'], $disc, $d['shirts']);
         update_post_meta($id, '_swpa_event', $cfg['id']);
         update_post_meta($id, '_swpa_data', $d);
         if ($disc && ($disc['type'] ?? 'participant') !== 'participant') {
@@ -300,7 +331,7 @@ function swpa_reg_create(array $cfg, array $in, string $lang): array {
         update_post_meta($id, '_swpa_lang', $lang);
         update_post_meta($id, '_swpa_total', $total);
         update_post_meta($id, '_swpa_status', 'registered');
-        if (!empty($cfg['test'])) {
+        if (!empty($cfg['test']) && current_user_can(SWPA_CAP)) {
             update_post_meta($id, '_swpa_test', 1);   // test run: own invoice numbers, marked in mails and PDF
         }
     } finally {
@@ -345,6 +376,9 @@ function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
         $inTicket = $it['price'] <= 0 && in_array($it['group'], ['tournament', 'workshop'], true) && !empty($cfg['day_prices']);
         $out[] = ['label' => $label, 'price' => $inTicket ? null : (float) $it['price']];
     }
+    foreach ((array) ($reg['data']['shirts'] ?? []) as $sh) {
+        $out[] = ['label' => swpa_shirt_label($cfg, (array) $sh, $lang), 'price' => swpa_shirt_price($cfg, (array) $sh)];
+    }
     $disc = $reg['data']['discount'] ?? null;
     if ($disc) {
         $off = swpa_reg_price($cfg, $items, $disc)['discount'];
@@ -374,7 +408,9 @@ function swpa_reg_compute_total(array $cfg, array $data, string $type, $override
         return round(max(0, (float) $override), 2);
     }
     $disc = $data['discount'] ?? null;
-    return $type === 'participant' || $disc ? swpa_reg_total($cfg, $data['items'] ?? [], $disc) : 0.0;
+    $shirts = (array) ($data['shirts'] ?? []);
+    // free ticket types still pay for their shirts
+    return $type === 'participant' || $disc ? swpa_reg_total($cfg, $data['items'] ?? [], $disc, $shirts) : swpa_reg_price($cfg, [], null, $shirts)['shirts'];
 }
 
 /** Re-calculate and store the total from the stored data. Returns the new total. */
@@ -397,7 +433,7 @@ function swpa_reg_recalc(int $id): float {
 function swpa_reg_save_admin(array $cfg, int $id, array $in): array {
     $lang = swpa_lang($in['lang'] ?? 'de');
     [$d, $e] = swpa_reg_validate($cfg, $in, 'de');
-    $e = array_intersect_key($e, array_flip(['first', 'last', 'email', 'code']));
+    $e = array_intersect_key($e, array_flip(['first', 'last', 'email', 'code', 'shirts']));   // backend: shirts also after the order deadline
     $oldReg = $id ? swpa_reg_get($id) : null;
     $oldDisc = $oldReg['data']['discount'] ?? null;
     // keep the stored discount when the code is unchanged (also if it was removed from the event meanwhile)
@@ -602,6 +638,9 @@ function swpa_reg_summary_text(array $cfg, array $reg): string {
         . $t('Rechnungsadresse', 'Billing address') . ":\n{$d['bill_name']}\n{$d['bill_street']}\n{$d['bill_zip']} {$d['bill_city']}\n{$d['bill_country']}\n\n"
         . $t('Zustimmungen', 'Consents') . ":\n";
     foreach ($cfg['consents'] as $c) {
+        if (!swpa_consent_relevant($cfg, $c, (array) ($d['items'] ?? []))) {
+            continue;   // not asked for this selection
+        }
         $yes = ($d['consents'][$c['key']] ?? 'no') === 'yes';
         $s .= ($yes ? '[x] ' : '[ ] ') . mb_strimwidth(swpa_t($l, $c['de'], $c['en']), 0, 90, '…') . "\n";
     }
@@ -678,7 +717,7 @@ function swpa_mail_admin(int $id): void {
 }
 
 /** Fields kept when the personal data of a registration with an invoice is deleted (needed to reproduce the invoice). */
-const SWPA_PURGE_KEEP = ['first', 'last', 'club', 'bill_name', 'bill_street', 'bill_zip', 'bill_city', 'bill_country', 'payment', 'items'];
+const SWPA_PURGE_KEEP = ['first', 'last', 'club', 'bill_name', 'bill_street', 'bill_zip', 'bill_city', 'bill_country', 'payment', 'items', 'shirts'];
 
 /**
  * Delete the personal data of one registration after the retention period.

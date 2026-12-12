@@ -113,8 +113,11 @@ function swpa_shortcode($atts): string {
                 $left = $it['cap'] > 0 && !$full ? $it['cap'] - ($counts[$it['key']] ?? 0) : null;
                 $out .= '<label class="swpa-item swpa-' . $g . ($full ? ' swpa-full' : '') . '">'
                     . '<input type="checkbox" name="items[]" value="' . esc_attr($it['key']) . '" data-price="' . esc_attr($it['price'])
+                    . '" data-ddhf="' . (swpa_item_counts_for($it, 'ddhf') ? 1 : 0) . '" data-liga="' . (swpa_item_counts_for($it, 'liga') ? 1 : 0)
                     . '" data-group="' . $g . '" data-day="' . esc_attr($it['day']) . '"' . ($full ? ' disabled' : '') . '>'
-                    . '<span class="swpa-label">' . $L($it) . '</span>'
+                    . '<span class="swpa-label">' . $L($it)
+                    . (swpa_t($lang, $it['help_de'] ?? '', $it['help_en'] ?? '') !== '' ? '<small class="swpa-item-help">' . esc_html(swpa_t($lang, $it['help_de'] ?? '', ($it['help_en'] ?? '') ?: ($it['help_de'] ?? ''))) . '</small>' : '')
+                    . '</span>'
                     . '<span class="swpa-price">' . esc_html($it['price'] > 0 ? '+ ' . swpa_money($it['price'], $lang)
                         : (in_array($g, ['tournament', 'workshop'], true) && !empty($cfg['day_prices']) ? swpa_t($lang, 'im Ticket', 'in ticket') : swpa_t($lang, 'kostenlos', 'free'))) . '</span>'
                     . ($full ? '<span class="swpa-note">' . $t('ausgebucht', 'fully booked') . '</span>' : '')
@@ -127,6 +130,7 @@ function swpa_shortcode($atts): string {
     $out .= '<p class="swpa-hint">' . $t('Leihwaffen gibt es nur zusammen mit einem Turnier am selben Tag; die Waffe bleibt am Pool.',
                                         'Loaner weapons are only available together with a tournament on the same day; the weapon stays at the pool.') . '</p>';
     $out .= '</fieldset>';
+    $out .= swpa_form_shirts($cfg, $lang);
 
     // emergency contact (form.js shows it once a tournament or workshop is chosen)
     if (swpa_event_emergency($cfg)) {
@@ -173,7 +177,8 @@ function swpa_shortcode($atts): string {
     }
     if (!empty($cfg['codes'])) {
         $out .= $f('code', $t('Rabattcode (optional)', 'Discount code (optional)'), 'text', false, 'maxlength="32" autocomplete="off" class="swpa-code"',
-            $t('Der Rabatt wird beim Absenden geprüft und in Bestätigung und Rechnung abgezogen.', 'The discount is checked on submission and deducted in the confirmation and invoice.'));
+            $t('Auch für Kampfrichter-, Orga- und Instruktor-Tickets. Wenn du keinen Code hast, sprich bitte vorher mit dem Event-Team. Der Rabatt wird beim Absenden geprüft und in Bestätigung und Rechnung abgezogen.',
+               'Also for judge, organiser and instructor tickets. If you do not have a code, please talk to the event team first. The discount is checked on submission and deducted in the confirmation and invoice.'));
     }
     $out .= '<label class="swpa-field swpa-wide"><span>' . $t('Anmerkung (optional)', 'Note (optional)') . '</span><textarea name="note" rows="3" maxlength="1000"></textarea></label>';
     $out .= '</fieldset>';
@@ -188,13 +193,14 @@ function swpa_shortcode($atts): string {
         if (!empty($c['url'])) {
             $txt .= ' <a href="' . esc_url($c['url']) . '" target="_blank" rel="noopener">(' . $t('Dokument', 'document') . ')</a>';
         }
+        $when = ($c['when'] ?? '') !== '' ? ' data-when="' . esc_attr($c['when']) . '"' : '';   // form.js shows it only with a matching tournament
         if (($c['type'] ?? 'check') === 'yesno') {
             $n = 'consents[' . esc_attr($c['key']) . ']';
-            $out .= '<div class="swpa-question"><span>' . $txt . ($c['required'] ? ' *' : '') . '</span>'
+            $out .= '<div class="swpa-question"' . $when . '><span>' . $txt . ($c['required'] ? ' *' : '') . '</span>'
                 . '<label class="swpa-radio"><input type="radio" name="' . $n . '" value="yes"' . ($c['required'] ? ' required' : '') . '> ' . $t('Ja, ich willige ein.', 'Yes, I consent.') . '</label>'
                 . '<label class="swpa-radio"><input type="radio" name="' . $n . '" value="no"> ' . $t('Nein, ich willige nicht ein.', 'No, I do not consent.') . '</label></div>';
         } else {
-            $out .= '<label class="swpa-check"><input type="checkbox" name="consents[' . esc_attr($c['key']) . ']" value="1"'
+            $out .= '<label class="swpa-check"' . $when . '><input type="checkbox" name="consents[' . esc_attr($c['key']) . ']" value="1"'
                 . ($c['required'] ? ' required' : '') . '> <span>' . $txt . ($c['required'] ? ' *' : '') . '</span></label>';
         }
     }
@@ -205,6 +211,54 @@ function swpa_shortcode($atts): string {
         . '<button type="submit" class="swpa-submit">' . $t('Verbindlich anmelden', 'Register now') . '</button>'
         . '<p class="swpa-hint">* ' . $t('Pflichtfeld', 'required') . '</p>'
         . '</form><div class="swpa-done" hidden></div>';
+    return $out;
+}
+
+/** Shirt section of the form: mockups with live text preview, rows of cut/size/text added with a button (form.js). */
+function swpa_form_shirts(array $cfg, string $lang): string {
+    if (!swpa_shirt_open($cfg)) {
+        return '';
+    }
+    $s = swpa_shirt_cfg($cfg);
+    $t = fn($de, $en) => esc_html(swpa_t($lang, $de, $en));
+    $name = swpa_t($lang, $s['de'], $s['en'] !== '' ? $s['en'] : $s['de']);
+    $cuts = array_map(fn($c) => ['key' => $c['key'], 'label' => swpa_t($lang, $c['de'], $c['en'] !== '' ? $c['en'] : $c['de']), 'sizes' => $c['sizes']], $s['cuts']);
+    $until = swpa_shirt_until_ts($cfg);
+    $out = '<fieldset class="swpa-shirts" data-cuts="' . esc_attr(wp_json_encode($cuts)) . '" data-price="' . esc_attr((string) $s['price'])
+        . '" data-name-price="' . esc_attr((string) $s['name_price']) . '" data-max="' . (int) $s['max'] . '" data-name-max="' . (int) $s['name_max'] . '">'
+        . '<legend>' . esc_html($name) . ' <small>(' . $t('optional', 'optional') . ')</small></legend>';
+    $imgs = '';
+    foreach (['img_front' => ['vorne', 'front'], 'img_back' => ['hinten', 'back']] as $k => $l) {
+        $url = $s[$k] ? wp_get_attachment_image_url((int) $s[$k], 'large') : '';
+        if (!$url) {
+            continue;
+        }
+        $imgs .= '<figure class="swpa-mockup' . ($k === 'img_back' ? ' swpa-mockup-back' : '') . '"><img src="' . esc_url($url) . '" alt="' . esc_attr($name . ' ' . swpa_t($lang, ...$l)) . '">'
+            . ($k === 'img_back' ? '<span class="swpa-print" aria-hidden="true" style="left:' . (float) $s['text_x'] . '%;top:' . (float) $s['text_y'] . '%;color:' . esc_attr($s['text_color'])
+                . ';--swpa-print-size:' . (float) $s['text_size'] . '"></span>' : '')
+            . '<figcaption>' . $t(...$l) . '</figcaption></figure>';
+    }
+    if ($imgs !== '') {
+        $out .= '<div class="swpa-mockups">' . $imgs . '</div>';
+    }
+    $info = swpa_t($lang, $s['info_de'], $s['info_en']);
+    if ($info !== '') {
+        $out .= '<div class="swpa-info">' . wp_kses_post(wpautop($info)) . '</div>';
+    }
+    $out .= '<p class="swpa-hint">' . esc_html(swpa_money((float) $s['price'], $lang) . ' ' . swpa_t($lang, 'pro Shirt', 'per shirt'))
+        . ((float) $s['name_price'] > 0 ? esc_html(', ' . swpa_t($lang, 'Aufdruck hinten', 'print on the back') . ' + ' . swpa_money((float) $s['name_price'], $lang)) : esc_html(', ' . swpa_t($lang, 'Aufdruck hinten ohne Aufpreis', 'print on the back at no extra cost')))
+        . '. ' . esc_html(swpa_t($lang, "Text hinten optional, höchstens {$s['name_max']} Zeichen.", "Text on the back optional, at most {$s['name_max']} characters."))
+        . ($until ? ' ' . esc_html(swpa_t($lang, 'Bestellbar bis ' . wp_date('d.m.Y', $until) . '.', 'Can be ordered until ' . wp_date('j F Y', $until) . '.')) : '')
+        . ' ' . $t('Die Vorschau ist nur ein Anhaltspunkt.', 'The preview is only a rough guide.') . '</p>'
+        . '<div class="swpa-shirt-rows"></div>'
+        . '<button type="button" class="swpa-shirt-add">+ ' . esc_html(swpa_t($lang, 'Shirt hinzufügen', 'Add shirt')) . '</button>'
+        . '<template class="swpa-shirt-tpl"><div class="swpa-shirt-row">'
+        . '<label class="swpa-field"><span>' . $t('Schnitt', 'Cut') . ' *</span><select data-f="cut" required></select></label>'
+        . '<label class="swpa-field"><span>' . $t('Größe', 'Size') . ' *</span><select data-f="size" required></select></label>'
+        . '<label class="swpa-field"><span>' . $t('Text hinten (optional)', 'Text on the back (optional)') . '</span><input type="text" data-f="name" maxlength="' . (int) $s['name_max'] . '" autocomplete="off"></label>'
+        . '<span class="swpa-shirt-price"></span>'
+        . '<button type="button" class="swpa-shirt-del" title="' . $t('Entfernen', 'Remove') . '" aria-label="' . $t('Entfernen', 'Remove') . '">✕</button>'
+        . '</div></template></fieldset>';
     return $out;
 }
 
@@ -233,7 +287,7 @@ function swpa_rest_register(WP_REST_Request $req) {
         if ($e) {
             return new WP_REST_Response(['ok' => false, 'errors' => $e], 422);
         }
-        $total = swpa_reg_total($cfg, $d['items'], $d['discount']);
+        $total = swpa_reg_total($cfg, $d['items'], $d['discount'], $d['shirts']);
         $reg = ['id' => 0, 'event' => $cfg['id'], 'data' => $d, 'lang' => $lang, 'total' => $total, 'type' => 'participant', 'override' => '',
                 'invoice' => $d['payment'] === 'transfer' && $total > 0 ? ['number' => swpa_invoice_number_example($cfg)] : null];
         [$subject, $body] = swpa_confirmation_content($cfg, $reg);

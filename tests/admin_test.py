@@ -144,7 +144,9 @@ with sync_playwright() as p:
         page.locator("button:has-text('Event speichern')").click(); page.wait_for_load_state("networkidle")
         no_php_error(page, "event saved")
         tds2 = php_json("echo json_encode([swpa_event_by_slug('tds-2027')]);")[0]
-        same = lambda c: (c["items"], c["days"], c["consents"], [ (q["key"], [o["key"] for o in q["options"]]) for q in c["questions"]], c["day_prices"])
+        norm = lambda its: [{k: v for k, v in i.items() if k not in ("help_de", "help_en", "ddhf", "liga") or v not in ("", True)} for i in its]
+        consents_n = lambda cs: [{k: v for k, v in x.items() if k != "when"} for x in cs]
+        same = lambda c: (norm(c["items"]), c["days"], consents_n(c["consents"]), [ (q["key"], [o["key"] for o in q["options"]]) for q in c["questions"]], c["day_prices"])
         ok("event save keeps config (keys stable)", same(tds) == same(tds2))
 
     # admin preview: form without page, submit = dry run (nothing saved, no mail)

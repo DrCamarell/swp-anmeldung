@@ -7,6 +7,7 @@ add_action('admin_menu', function () {
     add_menu_page('Anmeldungen', 'Anmeldungen', SWPA_CAP, 'swpa', 'swpa_admin_list_page', 'dashicons-tickets-alt', 26);
     add_submenu_page('swpa', 'Anmeldungen', 'Übersicht', SWPA_CAP, 'swpa', 'swpa_admin_list_page');
     add_submenu_page('swpa', 'Ticket', 'Neues Ticket', SWPA_CAP, 'swpa-edit', 'swpa_admin_edit_page');
+    add_submenu_page('swpa', 'Shirts', 'Shirts', SWPA_CAP, 'swpa-shirts', 'swpa_admin_shirts_page');
     add_submenu_page('swpa', 'E-Mails', 'E-Mails', SWPA_CAP, 'swpa-mail', 'swpa_admin_mail_page');
     add_submenu_page('swpa', 'Events', 'Events', SWPA_CAP, 'swpa-events', function () {
         if (function_exists('swpa_admin_events_page')) {
@@ -520,6 +521,31 @@ function swpa_admin_edit_page(): void {
     }
     echo '</div></fieldset>';
 
+    // shirts (also after the order deadline); empty rows are ignored
+    $sc = swpa_shirt_cfg($cfg);
+    $shirts = array_values((array) ($d['shirts'] ?? []));
+    if ($sc['on'] || $shirts) {
+        echo '<fieldset class="swpa-items"><legend>Shirts</legend><table class="widefat swpa-shirt-edit"><thead><tr><th>Schnitt</th><th>Größe</th><th>Text hinten</th><th>Preis</th></tr></thead><tbody>';
+        $allSizes = [];
+        foreach ($sc['cuts'] as $c) {
+            $allSizes = array_merge($allSizes, $c['sizes']);
+        }
+        foreach (array_merge($shirts, array_fill(0, 2, ['cut' => '', 'size' => '', 'name' => ''])) as $i => $sh) {
+            echo '<tr><td><select name="shirts[' . $i . '][cut]">';
+            foreach ($sc['cuts'] as $c) {
+                echo '<option value="' . esc_attr($c['key']) . '"' . selected($sh['cut'], $c['key'], false) . '>' . esc_html($c['de']) . '</option>';
+            }
+            echo '</select></td><td><input type="text" list="swpa-sizes" name="shirts[' . $i . '][size]" value="' . esc_attr($sh['size']) . '" style="width:6em"></td>'
+                . '<td><input type="text" name="shirts[' . $i . '][name]" value="' . esc_attr($sh['name']) . '" maxlength="' . (int) $sc['name_max'] . '"></td>'
+                . '<td>' . ($sh['size'] !== '' ? esc_html(swpa_money(swpa_shirt_price($cfg, $sh))) : '') . '</td></tr>';
+        }
+        echo '</tbody></table><datalist id="swpa-sizes">';
+        foreach (array_unique($allSizes) as $z) {
+            echo '<option value="' . esc_attr($z) . '">';
+        }
+        echo '</datalist><p class="description">Größe leeren = Shirt entfernen. Zwei freie Zeilen zum Hinzufügen; nach dem Speichern kommen neue dazu.</p></fieldset>';
+    }
+
     // answers and consents
     echo '<div class="swpa-cols"><fieldset><legend>Fragen</legend>';
     foreach ($cfg['questions'] ?? [] as $q) {
@@ -660,7 +686,7 @@ add_action('admin_post_swpa_csv', function () {
     foreach ($cfg['consents'] as $c) {
         $head[] = 'Zustimmung: ' . mb_strimwidth($c['de'], 0, 40, '…');
     }
-    array_push($head, 'Notfallkontakt', 'Notfalltelefon', 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache');
+    array_push($head, 'Shirts', 'Notfallkontakt', 'Notfalltelefon', 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache');
     $rows = [$head];
     foreach (swpa_reg_ids($cfg['id']) as $id) {
         $r = swpa_reg_get($id);
@@ -677,7 +703,8 @@ add_action('admin_post_swpa_csv', function () {
         foreach ($cfg['consents'] as $c) {
             $row[] = ['yes' => 'ja', 'no' => 'nein'][$d['consents'][$c['key']] ?? ''] ?? '';
         }
-        array_push($row, $d['ec_name'] ?? '', $d['ec_phone'] ?? '', $d['discount']['code'] ?? '', ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung', number_format($r['total'], 2, ',', ''),
+        array_push($row, implode(' | ', array_map(fn($sh) => swpa_shirt_label($cfg, (array) $sh, 'de'), (array) ($d['shirts'] ?? []))),
+                   $d['ec_name'] ?? '', $d['ec_phone'] ?? '', $d['discount']['code'] ?? '', ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung', number_format($r['total'], 2, ',', ''),
                    $r['paid'] ? 'ja' : 'nein', $r['checkin'] ? 'ja' : 'nein', $d['bill_name'] ?? '', $d['bill_street'] ?? '',
                    $d['bill_zip'] ?? '', $d['bill_city'] ?? '', $d['bill_country'] ?? '', $d['note'] ?? '', $r['admin_note'], $r['lang']);
         $rows[] = $row;
@@ -689,6 +716,113 @@ add_action('admin_post_swpa_csv', function () {
     fwrite($out, "\xEF\xBB\xBF");
     foreach ($rows as $row) {
         // neutralise spreadsheet formulas in user input
+        $row = array_map(fn($c) => is_string($c) && $c !== '' && in_array($c[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'" . $c : $c, $row);
+        fputcsv($out, $row, ';', '"', '');
+    }
+    fclose($out);
+    exit;
+});
+
+/* ---------- shirts (collective order) ---------- */
+
+/** All shirts of active registrations: rows with registration, cut, size, text. */
+function swpa_shirt_rows(array $cfg, bool $with_cancelled = false): array {
+    $rows = [];
+    foreach (swpa_reg_ids($cfg['id']) as $id) {
+        $r = swpa_reg_get($id);
+        if (!$r || (!$with_cancelled && $r['status'] === 'cancelled')) {
+            continue;
+        }
+        foreach (array_values((array) ($r['data']['shirts'] ?? [])) as $i => $sh) {
+            $cut = swpa_shirt_cut($cfg, (string) ($sh['cut'] ?? ''));
+            $rows[] = ['reg' => $r, 'n' => $i + 1, 'cut' => $cut ? $cut['de'] : (string) ($sh['cut'] ?? ''), 'cut_key' => (string) ($sh['cut'] ?? ''),
+                       'size' => (string) ($sh['size'] ?? ''), 'name' => (string) ($sh['name'] ?? ''), 'price' => swpa_shirt_price($cfg, (array) $sh)];
+        }
+    }
+    return $rows;
+}
+
+function swpa_admin_shirts_page(): void {
+    swpa_admin_check();
+    $cfg = swpa_admin_event();
+    echo '<div class="wrap swpa-admin"><h1 class="wp-heading-inline">Shirts</h1>';
+    if (!$cfg) {
+        echo '<p>Noch kein Event angelegt.</p></div>';
+        return;
+    }
+    echo ' <a class="page-title-action" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=swpa_shirts_csv&event=' . $cfg['id']), 'swpa_shirts_csv')) . '">CSV-Export</a>';
+    swpa_admin_event_select($cfg, 'swpa-shirts');
+    $sc = swpa_shirt_cfg($cfg);
+    $until = swpa_shirt_until_ts($cfg);
+    echo '<p>' . ($sc['on'] ? 'Shirt-Bestellung im Formular ' . (swpa_shirt_open($cfg) ? '<strong>offen</strong>' : '<strong>geschlossen</strong>') : 'Shirt im Formular <strong>nicht angeboten</strong>')
+        . ($until ? ' · bestellbar bis ' . esc_html(wp_date('d.m.Y', $until)) : '') . ' · <a href="' . esc_url(swpa_admin_url('swpa-events', ['edit' => $cfg['id']]) . '#swpa-shirt') . '">Einstellungen im Event</a>. '
+        . 'Nur aktive Anmeldungen (stornierte nicht).</p>';
+    $rows = swpa_shirt_rows($cfg);
+    if (!$rows) {
+        echo '<p>Noch keine Shirts bestellt.</p></div>';
+        return;
+    }
+    // counts per cut and size
+    $count = [];
+    $sizes = [];
+    foreach ($sc['cuts'] as $c) {
+        $sizes[$c['key']] = $c['sizes'];
+    }
+    foreach ($rows as $r) {
+        $count[$r['cut_key']][$r['size']] = ($count[$r['cut_key']][$r['size']] ?? 0) + 1;
+        if (!in_array($r['size'], $sizes[$r['cut_key']] ?? [], true)) {
+            $sizes[$r['cut_key']][] = $r['size'];
+        }
+    }
+    $named = count(array_filter($rows, fn($r) => $r['name'] !== ''));
+    $paid = count(array_filter($rows, fn($r) => $r['reg']['paid']));
+    echo '<div class="swpa-stats"><div class="swpa-card"><h3>Stückzahlen</h3><table class="widefat"><tbody>';
+    foreach ($sizes as $ck => $zs) {
+        if (empty($count[$ck])) {
+            continue;
+        }
+        $cut = swpa_shirt_cut($cfg, $ck);
+        $parts = [];
+        foreach ($zs as $z) {
+            if (!empty($count[$ck][$z])) {
+                $parts[] = esc_html($z) . ': <strong>' . (int) $count[$ck][$z] . '</strong>';
+            }
+        }
+        echo '<tr><th>' . esc_html($cut ? $cut['de'] : $ck) . '</th><td>' . implode(' · ', $parts) . ' <small>(' . array_sum($count[$ck]) . ')</small></td></tr>';
+    }
+    echo '<tr><th>Gesamt</th><td><strong>' . count($rows) . '</strong> Shirts, davon ' . $named . ' mit Text · ' . $paid . ' bezahlt</td></tr></tbody></table></div></div>';
+    echo '<table class="widefat striped swpa-list"><thead><tr><th>Rechnung</th><th>Name</th><th>Verein</th><th>Schnitt</th><th>Größe</th><th>Text hinten</th><th>Preis</th><th>Bezahlt</th></tr></thead><tbody>';
+    foreach ($rows as $r) {
+        $reg = $r['reg'];
+        $d = $reg['data'];
+        echo '<tr><td>' . esc_html($reg['invoice']['number'] ?? '–') . '</td>'
+            . '<td><a href="' . esc_url(swpa_admin_url('swpa-edit', ['id' => $reg['id'], 'event' => $cfg['id']])) . '">' . esc_html(($d['last'] ?? '') . ', ' . ($d['first'] ?? '')) . '</a>'
+            . (!empty($reg['test']) ? ' <span class="swpa-test-tag">TEST</span>' : '') . '</td>'
+            . '<td>' . esc_html($d['club'] ?? '') . '</td><td>' . esc_html($r['cut']) . '</td><td><strong>' . esc_html($r['size']) . '</strong></td>'
+            . '<td>' . esc_html($r['name']) . '</td><td>' . esc_html(swpa_money($r['price'])) . '</td><td>' . ($reg['paid'] ? 'ja' : 'nein') . '</td></tr>';
+    }
+    echo '</tbody></table></div>';
+}
+
+add_action('admin_post_swpa_shirts_csv', function () {
+    swpa_admin_check();
+    check_admin_referer('swpa_shirts_csv');
+    $cfg = swpa_event_cfg((int) ($_GET['event'] ?? 0));
+    if (!$cfg) {
+        wp_die('Event nicht gefunden.');
+    }
+    $rows = [['Rechnung', 'Nachname', 'Vorname', 'Verein', 'E-Mail', 'Schnitt', 'Größe', 'Text hinten', 'Preis', 'Bezahlt', 'Test']];
+    foreach (swpa_shirt_rows($cfg) as $r) {
+        $d = $r['reg']['data'];
+        $rows[] = [$r['reg']['invoice']['number'] ?? '', $d['last'] ?? '', $d['first'] ?? '', $d['club'] ?? '', $d['email'] ?? '', $r['cut'], $r['size'], $r['name'],
+                   number_format($r['price'], 2, ',', ''), $r['reg']['paid'] ? 'ja' : 'nein', !empty($r['reg']['test']) ? 'ja' : ''];
+    }
+    nocache_headers();
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="shirts-' . sanitize_file_name($cfg['slug'] ?: (string) $cfg['id']) . '-' . wp_date('Ymd-Hi') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    foreach ($rows as $row) {
         $row = array_map(fn($c) => is_string($c) && $c !== '' && in_array($c[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'" . $c : $c, $row);
         fputcsv($out, $row, ';', '"', '');
     }
