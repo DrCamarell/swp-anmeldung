@@ -34,9 +34,14 @@ function swpa_invoice_number_example(?array $cfg): string {
     return preg_replace('/%0(\d)d/', 'XXX', $fmt);
 }
 
-function swpa_invoice_next_number(?array $cfg = null): string {
+function swpa_invoice_next_number(?array $cfg = null, bool $test = false): string {
     swpa_lock('invoice');
     [$key, $fmt] = swpa_invoice_series($cfg);
+    if ($test) {
+        // test runs count separately and never use up a real number
+        $key = 'TEST-' . $key;
+        $fmt = 'TEST-' . $fmt;
+    }
     $seq = get_option('swpa_invoice_seq', []);
     $seq = is_array($seq) ? $seq : [];
     $n = (int) ($seq[$key] ?? 0) + 1;
@@ -55,7 +60,7 @@ function swpa_invoice_create(int $id): ?array {
     if ($reg['invoice']) {
         return $reg['invoice'];
     }
-    $inv = ['number' => swpa_invoice_next_number(swpa_event_cfg($reg['event'])), 'date' => wp_date('Y-m-d'), 'issuer' => swpa_settings()];
+    $inv = ['number' => swpa_invoice_next_number(swpa_event_cfg($reg['event']), $reg['test']), 'date' => wp_date('Y-m-d'), 'issuer' => swpa_settings()];
     update_post_meta($id, '_swpa_invoice', $inv);
     return $inv;
 }
@@ -101,6 +106,7 @@ function swpa_invoice_pdf(int $id): ?string {
         'lines' => swpa_reg_lines($cfg, $reg), 'total' => (float) $reg['total'],
         'payment' => $d['payment'] ?? 'transfer', 'paid' => $reg['paid'], 'pay_days' => (int) ($cfg['pay_days'] ?? 14),
         'reference' => trim($inv['number'] . ' ' . ($d['last'] ?? '')),
+        'test' => $reg['test'],
     ]);
 }
 
@@ -245,8 +251,14 @@ function swpa_invoice_render(array $c): string {
     $pdf->Ln(6);
 
     // title and text
+    if (!empty($c['test'])) {
+        $pdf->SetTextColor(200, 0, 0);
+        $pdf->SetFont($F, 'B', 16);
+        $pdf->Cell(0, 8, $t('TESTLAUF – keine gültige Rechnung, bitte nicht bezahlen', 'TEST RUN – not a valid invoice, please do not pay'), 0, 1);
+        $pdf->SetTextColor(0);
+    }
     $pdf->SetFont($F, 'B', 13);
-    $pdf->Cell(0, 7, $t('Rechnung Nr. ', 'Invoice no. ') . $x($c['number']), 0, 1);
+    $pdf->Cell(0, 7, (!empty($c['test']) ? $t('TESTLAUF ', 'TEST RUN ') : '') . $t('Rechnung Nr. ', 'Invoice no. ') . $x($c['number']), 0, 1);
     $pdf->Ln(2);
     $pdf->SetFont($F, '', 11);
     $pdf->MultiCell(0, 5, $t('Sehr geehrte Damen und Herren,', 'Dear Sir or Madam,'));

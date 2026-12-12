@@ -245,6 +245,7 @@ function swpa_reg_get(int $id): ?array {
         'type' => get_post_meta($id, '_swpa_type', true) ?: 'participant',
         'override' => get_post_meta($id, '_swpa_override', true),
         'mails' => get_post_meta($id, '_swpa_mails', true) ?: [],
+        'test' => (bool) get_post_meta($id, '_swpa_test', true),
     ];
 }
 
@@ -299,6 +300,9 @@ function swpa_reg_create(array $cfg, array $in, string $lang): array {
         update_post_meta($id, '_swpa_lang', $lang);
         update_post_meta($id, '_swpa_total', $total);
         update_post_meta($id, '_swpa_status', 'registered');
+        if (!empty($cfg['test'])) {
+            update_post_meta($id, '_swpa_test', 1);   // test run: own invoice numbers, marked in mails and PDF
+        }
     } finally {
         swpa_unlock('reg');
     }
@@ -652,7 +656,11 @@ function swpa_confirmation_content(array $cfg, array $reg): array {
     $body .= $t("Wenn sich etwas ändert oder du absagen musst, antworte einfach auf diese E-Mail.\n\nViele Grüße\n",
                 "If anything changes or you need to cancel, just reply to this e-mail.\n\nBest regards\n")
         . ($set['signature'] !== '' ? $set['signature'] . "\n" : '') . $set['name'] . "\n";
-    return [$t("Anmeldung $title", "Registration $title") . ($inv ? " ({$inv['number']})" : ''), $body];
+    if (!empty($reg['test'])) {
+        $body = $t("*** TESTLAUF – diese Anmeldung ist ein Test und nicht gültig. Bitte nichts bezahlen. ***\n\n",
+                   "*** TEST RUN – this registration is a test and not valid. Please do not pay. ***\n\n") . $body;
+    }
+    return [(!empty($reg['test']) ? '[TEST] ' : '') . $t("Anmeldung $title", "Registration $title") . ($inv ? " ({$inv['number']})" : ''), $body];
 }
 
 function swpa_mail_admin(int $id): void {
@@ -663,9 +671,9 @@ function swpa_mail_admin(int $id): void {
         return;
     }
     $reg['lang'] = 'de';
-    $body = "Neue Anmeldung zu {$cfg['title_de']}:\n\n" . swpa_reg_summary_text($cfg, $reg)
+    $body = (!empty($reg['test']) ? "TESTLAUF (Testmodus)\n\n" : '') . "Neue Anmeldung zu {$cfg['title_de']}:\n\n" . swpa_reg_summary_text($cfg, $reg)
         . "\nE-Mail: {$reg['data']['email']}\n\nBackend: " . admin_url('admin.php?page=swpa&event=' . $cfg['id']) . "\n";
-    wp_mail($to, "Neue Anmeldung {$cfg['title_de']}: {$reg['data']['first']} {$reg['data']['last']}", $body,
+    wp_mail($to, (!empty($reg['test']) ? '[TEST] ' : '') . "Neue Anmeldung {$cfg['title_de']}: {$reg['data']['first']} {$reg['data']['last']}", $body,
             ['Content-Type: text/plain; charset=UTF-8', 'Reply-To: ' . $reg['data']['email']]);
 }
 

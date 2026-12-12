@@ -37,6 +37,11 @@ function swpa_shortcode($atts): string {
             $out .= '<p class="swpa-preview">Nur für Admins sichtbar: Anmeldungen hier werden gespeichert und verschickt (echte Rechnungsnummer). Zum Testen besser die Vorschau unter Anmeldungen → Events benutzen.</p>';
         }
     }
+    if (!empty($cfg['test']) && !$preview) {
+        $out .= '<p class="swpa-preview swpa-testmode"><strong>' . $t('Testlauf', 'Test run') . '</strong> – '
+            . $t('Anmeldungen sind gerade nur ein Test und nicht gültig. Rechnungen sind als TESTLAUF markiert – bitte nichts bezahlen.',
+                 'Registrations are only a test right now and not valid. Invoices are marked TEST RUN – please do not pay.') . '</p>';
+    }
     if ($preview) {
         $out .= '<p class="swpa-preview"><strong>Vorschau</strong> – Absenden prüft nur die Eingaben und zeigt die Bestätigungsmail. Es wird nichts gespeichert und keine E-Mail verschickt.</p>';
     }

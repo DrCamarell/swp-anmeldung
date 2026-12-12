@@ -20,3 +20,6 @@
 
 .swpa-ev .swpa-modes { font-size: 12px; }
 .swpa-ev .swpa-evdelete-form { display: inline; }
+.swpa-ev .swpa-formpage { font-size: 12px; margin: 3px 0; word-break: break-all; }
+.swpa-ev .swpa-pages-btn { margin-top: 4px; }
+.swpa-ev .swpa-test-tag { color: #b32d2e; }

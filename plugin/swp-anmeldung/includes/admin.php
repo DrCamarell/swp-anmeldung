@@ -246,7 +246,7 @@ function swpa_admin_list_page(): void {
         echo '<tr data-id="' . (int) $r['id'] . '"' . ($r['status'] === 'cancelled' ? ' class="swpa-cancelled"' : '') . '>'
             . '<th class="check-column"><input type="checkbox" name="ids[]" value="' . (int) $r['id'] . '"></th>'
             . '<td' . $ds($r['invoice']['number'] ?? '') . '>' . esc_html($r['invoice']['number'] ?? '–') . '</td>'
-            . '<td' . $ds($name) . '><a href="' . esc_url($edit) . '"><strong>' . esc_html($name) . '</strong></a><br><small>' . esc_html($d['email'] ?? '') . '</small></td>'
+            . '<td' . $ds($name) . '><a href="' . esc_url($edit) . '"><strong>' . esc_html($name) . '</strong></a>' . (!empty($r['test']) ? ' <span class="swpa-test-tag">TEST</span>' : '') . '<br><small>' . esc_html($d['email'] ?? '') . '</small></td>'
             . '<td' . $ds($d['club'] ?? '') . '>' . esc_html($d['club'] ?? '') . '</td>'
             . '<td' . $ds($type) . '>' . esc_html($type) . '</td>'
             . '<td class="swpa-pos"' . $ds(implode(', ', $pos)) . '>' . esc_html(implode(', ', $pos)) . '</td>'

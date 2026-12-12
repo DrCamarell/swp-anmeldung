@@ -12,6 +12,8 @@ add_action('admin_post_swpa_event_items', 'swpa_admin_event_items');
 add_action('admin_post_swpa_event_delete', 'swpa_admin_event_delete');
 add_action('admin_post_swpa_event_mode', 'swpa_admin_event_mode');
 add_action('admin_post_swpa_event_purge', 'swpa_admin_event_purge');
+add_action('admin_post_swpa_event_pages', 'swpa_admin_event_pages');
+add_action('admin_post_swpa_event_deltests', 'swpa_admin_event_deltests');
 add_action('admin_notices', 'swpa_admin_purge_notice');
 
 function swpa_admin_events_url(array $args = []): string {
@@ -41,6 +43,10 @@ const SWPA_EVENT_MSGS = [
     'mode'     => ['success', 'Anmeldestatus geändert.'],
     'evconfirm'=> ['error', 'Nicht gelöscht: Der eingetippte Kurzname stimmte nicht.'],
     'purged'   => ['success', 'Anmeldedaten gelöscht.'],
+    'pages'    => ['success', 'Anmeldeseiten (DE und EN) angelegt und veröffentlicht. Den Anmeldebutton der Event-Seite auf diese Seiten verlinken.'],
+    'pagesok'  => ['success', 'Die Anmeldeseiten gibt es schon.'],
+    'deltests' => ['success', 'Testanmeldungen gelöscht.'],
+    'noslugp'  => ['error', 'Bitte zuerst einen Kurznamen für das Event eintragen und speichern.'],
     'nopurge'  => ['error', 'Löschen ist erst nach dem Event möglich (letzten Eventtag eintragen).'],
 ];
 
@@ -213,7 +219,7 @@ function swpa_admin_event_list(): void {
     }
     $states = ['open' => ['Anmeldung offen', 'open'], 'before' => ['wartet auf Start', 'before'],
                'after' => ['geschlossen', 'after'], 'inactive' => ['inaktiv', 'inactive']];
-    echo '<table class="widefat striped swpa-ev-list"><thead><tr><th>Event</th><th>Shortcode für die Seite</th><th>Anmeldezeitraum</th><th>Status</th><th>Anmeldungen</th><th></th></tr></thead><tbody>';
+    echo '<table class="widefat striped swpa-ev-list"><thead><tr><th>Event</th><th>Shortcode / Anmeldeseiten</th><th>Anmeldezeitraum</th><th>Status</th><th>Anmeldungen</th><th></th></tr></thead><tbody>';
     foreach ($events as $e) {
         [$label, $cls] = $states[swpa_event_state($e)];
         $n = 0;
@@ -224,25 +230,27 @@ function swpa_admin_event_list(): void {
         $slug = $e['slug'] !== '' ? $e['slug'] : '(kein Kurzname)';
         echo '<tr><td><strong><a href="' . esc_url(swpa_admin_events_url(['edit' => $e['id']])) . '">' . esc_html($e['title_de']) . '</a></strong><br><code>' . esc_html($slug) . '</code></td>'
             . '<td><input type="text" readonly class="swpa-copy" value="' . esc_attr('[swp_anmeldung event="' . $e['slug'] . '" lang="de"]') . '">'
-            . '<input type="text" readonly class="swpa-copy" value="' . esc_attr('[swp_anmeldung event="' . $e['slug'] . '" lang="en"]') . '"></td>'
+            . '<input type="text" readonly class="swpa-copy" value="' . esc_attr('[swp_anmeldung event="' . $e['slug'] . '" lang="en"]') . '">'
+            . swpa_admin_event_pages_cell($e, $act) . '</td>'
             . '<td>' . esc_html($fmt($e['open']) . ' – ' . $fmt($e['close'])) . '</td>'
             . '<td><span class="swpa-state swpa-state-' . $cls . '">' . esc_html($label) . '</span>'
-            . (!empty($e['force_open']) && !empty($e['active']) ? ' <small>(Zeitraum überbrückt)</small>' : '') . '<br>' . swpa_admin_event_mode_links($e, $act) . '</td>'
-            . '<td><a href="' . esc_url(admin_url('admin.php?page=swpa&event=' . $e['id'])) . '">' . $n . '</a></td>'
+            . (!empty($e['force_open']) && !empty($e['active']) && empty($e['test']) ? ' <small>(Zeitraum überbrückt)</small>' : '')
+            . (!empty($e['test']) && !empty($e['active']) ? ' <strong class="swpa-test-tag">TESTMODUS</strong>' : '') . '<br>' . swpa_admin_event_mode_links($e, $act) . '</td>'
+            . '<td><a href="' . esc_url(admin_url('admin.php?page=swpa&event=' . $e['id'])) . '">' . $n . '</a>' . swpa_admin_event_tests_cell($e, $act) . '</td>'
             . '<td><a class="button" href="' . esc_url(swpa_admin_events_url(['edit' => $e['id']])) . '">Bearbeiten</a> '
             . '<a class="button" href="' . esc_url($act('swpa_event_dup', ['id' => $e['id']])) . '">Duplizieren</a> '
             . '<a class="button" target="_blank" href="' . esc_url(swpa_preview_url($e['slug'], 'de')) . '">Vorschau DE</a> '
             . '<a class="button" target="_blank" href="' . esc_url(swpa_preview_url($e['slug'], 'en')) . '">Vorschau EN</a> '
             . swpa_admin_event_delete_button($e) . '</td></tr>';
     }
-    echo '</tbody></table><p class="description">Den Shortcode in die Event-Seite einfügen (Block „Shortcode“). Klick in das Feld markiert den Text zum Kopieren.</p>';
+    echo '</tbody></table><p class="description">„Anmeldeseiten DE + EN anlegen“ erzeugt zwei veröffentlichte Seiten mit dem Formular (gegenseitig verlinkt); den Anmeldebutton der Event-Seite auf diese Seiten verlinken. Vor dem Anmeldestart zeigen sie „Die Anmeldung öffnet am …“, bei Status „Aus“ nichts. Alternativ den Shortcode selbst in eine Seite einfügen (Block „Shortcode“); Klick in das Feld markiert den Text zum Kopieren.</p>';
 }
 
 /** Mode links for the event list: off / by registration period / open now. */
 function swpa_admin_event_mode_links(array $e, callable $act): string {
-    $cur = empty($e['active']) ? 'off' : (!empty($e['force_open']) ? 'open' : 'period');
+    $cur = empty($e['active']) ? 'off' : (!empty($e['test']) ? 'test' : (!empty($e['force_open']) ? 'open' : 'period'));
     $out = [];
-    foreach (['off' => 'Aus', 'period' => 'nach Zeitraum', 'open' => 'jetzt offen'] as $m => $l) {
+    foreach (['off' => 'Aus', 'test' => 'Test', 'period' => 'nach Zeitraum', 'open' => 'jetzt offen'] as $m => $l) {
         $out[] = $m === $cur ? '<strong class="swpa-mode-cur">' . esc_html($l) . '</strong>'
             : '<a class="swpa-mode" data-mode="' . $m . '" href="' . esc_url($act('swpa_event_mode', ['id' => $e['id'], 'mode' => $m])) . '">' . esc_html($l) . '</a>';
     }
@@ -272,6 +280,127 @@ function swpa_event_confirm_word(array $e): string {
     return $e['slug'] !== '' ? $e['slug'] : 'loeschen';
 }
 
+/** Registration pages (WP pages with the shortcode) created for an event, by language: ['de' => WP_Post, 'en' => WP_Post]. */
+function swpa_event_form_pages(int $event_id): array {
+    $pages = [];
+    foreach (get_posts(['post_type' => 'page', 'post_status' => ['publish', 'draft', 'pending', 'private', 'future'], 'numberposts' => 10,
+                        'meta_key' => '_swpa_form_event', 'meta_value' => (string) $event_id]) as $p) {
+        $l = get_post_meta($p->ID, '_swpa_form_lang', true);
+        if (in_array($l, ['de', 'en'], true) && !isset($pages[$l])) {
+            $pages[$l] = $p;
+        }
+    }
+    return $pages;
+}
+
+/** Block content of a registration page: link to the other language, then the form. */
+function swpa_form_page_content(string $slug, string $lang, string $other_url): string {
+    $link = $lang === 'de' ? 'English version' : 'Deutsche Version';
+    return '<!-- wp:paragraph -->' . "\n" . '<p><a href="' . esc_url($other_url) . '" hreflang="' . ($lang === 'de' ? 'en' : 'de') . '">' . $link . '</a></p>' . "\n" . '<!-- /wp:paragraph -->'
+        . "\n\n" . '<!-- wp:shortcode -->' . "\n" . '[swp_anmeldung event="' . $slug . '" lang="' . $lang . '"]' . "\n" . '<!-- /wp:shortcode -->';
+}
+
+/** Create the missing registration pages (DE, EN) of an event, published, each linking to the other. */
+function swpa_event_create_form_pages(array $cfg): array {
+    $pages = swpa_event_form_pages($cfg['id']);
+    $names = ['de' => 'anmeldung-' . $cfg['slug'], 'en' => 'registration-' . $cfg['slug']];
+    $titles = ['de' => 'Anmeldung ' . $cfg['title_de'], 'en' => 'Registration ' . ($cfg['title_en'] !== '' ? $cfg['title_en'] : $cfg['title_de'])];
+    $created = 0;
+    foreach (['de', 'en'] as $l) {
+        if (isset($pages[$l])) {
+            continue;
+        }
+        $id = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => $titles[$l], 'post_name' => $names[$l],
+                              'post_content' => swpa_form_page_content($cfg['slug'], $l, home_url('/')), 'comment_status' => 'closed', 'ping_status' => 'closed']);
+        if ($id && !is_wp_error($id)) {
+            update_post_meta($id, '_swpa_form_event', (string) $cfg['id']);
+            update_post_meta($id, '_swpa_form_lang', $l);
+            $pages[$l] = get_post($id);
+            $created++;
+        }
+    }
+    // cross links need both permalinks; only touch pages created now
+    if ($created && isset($pages['de'], $pages['en'])) {
+        foreach (['de' => 'en', 'en' => 'de'] as $l => $o) {
+            if (str_contains($pages[$l]->post_content, 'href="' . esc_url(home_url('/')) . '"')) {
+                wp_update_post(['ID' => $pages[$l]->ID, 'post_content' => swpa_form_page_content($cfg['slug'], $l, get_permalink($pages[$o]))]);
+            }
+        }
+    }
+    return ['created' => $created, 'pages' => swpa_event_form_pages($cfg['id'])];
+}
+
+function swpa_admin_event_pages(): void {
+    swpa_admin_event_guard('swpa_event_pages');
+    $cfg = swpa_event_cfg((int) ($_GET['id'] ?? 0));
+    if (!$cfg) {
+        wp_safe_redirect(swpa_admin_events_url(['msg' => 'notfound']));
+        exit;
+    }
+    if ($cfg['slug'] === '') {
+        wp_safe_redirect(swpa_admin_events_url(['msg' => 'noslugp']));
+        exit;
+    }
+    $res = swpa_event_create_form_pages($cfg);
+    wp_safe_redirect(swpa_admin_events_url(['msg' => $res['created'] ? 'pages' : 'pagesok']));
+    exit;
+}
+
+/** IDs of the test registrations of an event. */
+function swpa_event_test_ids(int $event_id): array {
+    return array_values(array_filter(swpa_reg_ids($event_id), fn($id) => (bool) get_post_meta($id, '_swpa_test', true)));
+}
+
+/** Delete all test registrations of an event (they also hold places and code uses). Returns the number deleted. */
+function swpa_event_delete_tests(int $event_id): int {
+    $n = 0;
+    foreach (swpa_event_test_ids($event_id) as $id) {
+        $n += wp_delete_post($id, true) ? 1 : 0;
+    }
+    return $n;
+}
+
+/** Event list: number of test registrations and a delete button. */
+function swpa_admin_event_tests_cell(array $e, callable $act): string {
+    $n = count(swpa_event_test_ids($e['id']));
+    if (!$n) {
+        return '';
+    }
+    return '<br><small>davon ' . $n . ' Test</small><br><a class="button button-small swpa-deltests" data-n="' . $n . '" href="'
+        . esc_url($act('swpa_event_deltests', ['id' => $e['id']])) . '">Testanmeldungen löschen</a>';
+}
+
+function swpa_admin_event_deltests(): void {
+    swpa_admin_event_guard('swpa_event_deltests');
+    $id = (int) ($_GET['id'] ?? 0);
+    if (!swpa_event_cfg($id)) {
+        wp_safe_redirect(swpa_admin_events_url(['msg' => 'notfound']));
+        exit;
+    }
+    swpa_event_delete_tests($id);
+    wp_safe_redirect(swpa_admin_events_url(['msg' => 'deltests']));
+    exit;
+}
+
+/** Event list cell: links to the registration pages, or a button to create them. */
+function swpa_admin_event_pages_cell(array $e, callable $act): string {
+    $pages = swpa_event_form_pages($e['id']);
+    $out = '';
+    foreach (['de' => 'DE', 'en' => 'EN'] as $l => $label) {
+        if (isset($pages[$l])) {
+            $p = $pages[$l];
+            $out .= '<div class="swpa-formpage">Seite ' . $label . ': <a target="_blank" href="' . esc_url(get_permalink($p)) . '">' . esc_html(get_permalink($p)) . '</a>'
+                . ($p->post_status !== 'publish' ? ' <small>(' . esc_html(get_post_status_object($p->post_status)->label ?? $p->post_status) . ')</small>' : '')
+                . ' · <a href="' . esc_url(get_edit_post_link($p->ID, 'url')) . '">bearbeiten</a></div>';
+        }
+    }
+    if (count($pages) < 2 && $e['slug'] !== '') {
+        $out .= '<a class="button swpa-pages-btn" href="' . esc_url($act('swpa_event_pages', ['id' => $e['id']])) . '">'
+            . ($pages ? 'Fehlende Anmeldeseite anlegen' : 'Anmeldeseiten DE + EN anlegen') . '</a>';
+    }
+    return $out;
+}
+
 function swpa_admin_event_mode(): void {
     swpa_admin_event_guard('swpa_event_mode');
     $id = (int) ($_GET['id'] ?? 0);
@@ -281,8 +410,9 @@ function swpa_admin_event_mode(): void {
         exit;
     }
     $mode = sanitize_key((string) ($_GET['mode'] ?? ''));
-    $cfg['active'] = in_array($mode, ['period', 'open'], true);
+    $cfg['active'] = in_array($mode, ['period', 'open', 'test'], true);
     $cfg['force_open'] = $mode === 'open';
+    $cfg['test'] = $mode === 'test';
     swpa_event_store($id, $cfg);
     wp_safe_redirect(swpa_admin_events_url(['msg' => 'mode']));
     exit;
@@ -347,7 +477,8 @@ function swpa_admin_event_form(array $cfg): void {
         . '<tr><th>Titel Deutsch / Englisch</th><td>' . $in('cfg[title_de]', $cfg['title_de'], 'class="regular-text" required') . ' ' . $in('cfg[title_en]', $cfg['title_en'], 'class="regular-text"') . '</td></tr>'
         . '<tr><th>Anmeldung aktiv</th><td><label>' . $chk('cfg[active]', $cfg['active']) . ' Formular ist (im Anmeldezeitraum) für alle sichtbar</label>'
         . '<p class="description">Inaktiv sehen nur Admins das Formular (Vorschau, Testanmeldungen möglich).</p>'
-        . '<label>' . $chk('cfg[force_open]', $cfg['force_open'] ?? false) . ' Anmeldezeitraum ignorieren – Anmeldung sofort offen (solange aktiv)</label></td></tr>'
+        . '<label>' . $chk('cfg[force_open]', $cfg['force_open'] ?? false) . ' Anmeldezeitraum ignorieren – Anmeldung sofort offen (solange aktiv)</label><br>'
+        . '<label>' . $chk('cfg[test]', $cfg['test'] ?? false) . ' Testmodus – Formular öffentlich offen, Anmeldungen als Test markiert (Rechnungsnummern TEST-…, „TESTLAUF“ auf Rechnung und in Mails)</label></td></tr>'
         . '<tr><th>Anmeldezeitraum</th><td>von <input type="datetime-local" name="cfg[open]" value="' . $v('open') . '"> bis <input type="datetime-local" name="cfg[close]" value="' . $v('close') . '">'
         . '<p class="description">Zeitzone der Website (' . esc_html(wp_timezone_string()) . '). Leer = ohne Grenze.</p></td></tr>'
         . '<tr><th>Letzter Eventtag</th><td><input type="date" name="cfg[end]" value="' . $v('end') . '">'

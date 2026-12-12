@@ -33,3 +33,4 @@
 .swpa-admin .swpa-items h4 { margin: 4px 0; }
 .swpa-admin .swpa-preview { background: #fff; border: 1px solid #dcdcde; padding: 12px; white-space: pre-wrap; max-width: 760px; }
 .swpa-admin .swpa-rcpt { columns: 2; max-width: 900px; }
+.swpa-admin .swpa-test-tag { color: #fff; background: #b32d2e; font-size: 11px; padding: 0 4px; border-radius: 3px; }

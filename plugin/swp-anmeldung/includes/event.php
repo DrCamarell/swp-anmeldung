@@ -132,7 +132,7 @@ function swpa_event_state(array $cfg): string {
     if (empty($cfg['active'])) {
         return 'inactive';
     }
-    if (!empty($cfg['force_open'])) {
+    if (!empty($cfg['force_open']) || !empty($cfg['test'])) {
         return 'open';   // switched on by hand: registration period is ignored
     }
     $now = time();
@@ -241,6 +241,7 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'purged'   => (string) ($old['purged'] ?? ''),
         'active'   => !empty($raw['active']),
         'force_open' => !empty($raw['active']) && !empty($raw['force_open']),
+        'test'     => !empty($raw['active']) && !empty($raw['test']),
         'emergency' => !empty($raw['emergency']),
         'info_de'  => $area($raw['info_de'] ?? ''), 'info_en' => $area($raw['info_en'] ?? ''),
         'pay_days' => max(0, min(90, (int) ($raw['pay_days'] ?? 14))),

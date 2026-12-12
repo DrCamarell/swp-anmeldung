@@ -31,6 +31,12 @@
       t.form.querySelector('input[name="confirm"]').value = typed.trim();
       return;
     }
+    if (t.classList.contains('swpa-mode') && t.getAttribute('data-mode') === 'test') {
+      if (!window.confirm('Testmodus einschalten? Das Formular ist dann für alle sichtbar und offen; Anmeldungen werden als TESTLAUF markiert (eigene Rechnungsnummern TEST-…).')) ev.preventDefault();
+    }
+    if (t.classList.contains('swpa-deltests')) {
+      if (!window.confirm(t.getAttribute('data-n') + ' Testanmeldungen endgültig löschen?')) ev.preventDefault();
+    }
     if (t.classList.contains('swpa-mode') && t.getAttribute('data-mode') === 'open') {
       if (!window.confirm('Anmeldung jetzt öffnen, unabhängig vom Anmeldezeitraum? Das Formular ist dann für alle sichtbar.')) ev.preventDefault();
       return;
