@@ -103,6 +103,8 @@ function swpa_event_template(): array {
         'emergency' => true,   // ask for an emergency contact (required with tournament/workshop)
         'shirt'    => swpa_shirt_defaults(),
         'payments' => ['transfer', 'cash'],
+        'cash_rule' => 'noshirt',   // free | noshirt (cash not with a shirt) | code (cash only with a code)
+        'cash_codes' => [],
         'pay_days' => 14,
         'privacy_url' => '',
     ];
@@ -358,6 +360,8 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'pay_days' => max(0, min(90, (int) ($raw['pay_days'] ?? 14))),
         'privacy_url' => esc_url_raw(wp_unslash((string) ($raw['privacy_url'] ?? ''))),
         'payments' => array_values(array_intersect(array_keys(SWPA_PAYMENTS), (array) ($raw['payments'] ?? []))),
+        'cash_rule' => in_array($raw['cash_rule'] ?? '', ['free', 'noshirt', 'code'], true) ? (string) $raw['cash_rule'] : 'noshirt',
+        'cash_codes' => array_values(array_unique(array_filter(array_map('swpa_code_norm', preg_split('/[\s,;]+/', is_array($raw['cash_codes'] ?? null) ? implode(' ', $raw['cash_codes']) : (string) wp_unslash($raw['cash_codes'] ?? '')))))),
         'days' => [], 'items' => [], 'ddhf' => [], 'consents' => [], 'questions' => [],
         'day_prices' => array_values(array_map(fn($v) => round(max(0, (float) str_replace(',', '.', trim($v))), 2),
             array_filter(explode(';', (string) ($raw['day_prices'] ?? '')), fn($v) => trim($v) !== ''))),
@@ -475,6 +479,22 @@ function swpa_shirt_sanitize(array $raw, array $cuts, array $old): array {
 /** Discount code as typed: upper case, without spaces, A-Z 0-9 - _ only. */
 function swpa_code_norm(string $code): string {
     return substr((string) preg_replace('/[^A-Z0-9_-]/', '', strtoupper($code)), 0, 32);
+}
+
+/** Cash rule of an event: free | noshirt | code (events saved before this existed: noshirt). */
+function swpa_cash_rule(array $cfg): string {
+    $r = (string) ($cfg['cash_rule'] ?? 'noshirt');
+    return in_array($r, ['free', 'noshirt', 'code'], true) ? $r : 'noshirt';
+}
+
+/** Is cash payment allowed for this selection? A valid cash code always allows it. */
+function swpa_cash_allowed(array $cfg, bool $hasShirts, string $code): bool {
+    $code = swpa_code_norm($code);
+    if ($code !== '' && in_array($code, (array) ($cfg['cash_codes'] ?? []), true)) {
+        return true;
+    }
+    $rule = swpa_cash_rule($cfg);
+    return $rule === 'free' || ($rule === 'noshirt' && !$hasShirts);
 }
 
 function swpa_event_code(array $cfg, string $code): ?array {

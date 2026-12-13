@@ -175,6 +175,18 @@ function swpa_shortcode($atts): string {
         $out .= '<label class="swpa-radio"><input type="radio" name="payment" value="' . $p . '"' . ($i === 0 ? ' checked' : '') . '> '
             . esc_html(swpa_t($lang, ...SWPA_PAYMENTS[$p])) . '</label>';
     }
+    if (in_array('cash', $cfg['payments'], true) && swpa_cash_rule($cfg) !== 'free') {
+        $s = swpa_settings();
+        $mail = is_email($s['reply_to'] ?? '') ? $s['reply_to'] : ($s['notify'] ?? '');
+        $hint = swpa_cash_rule($cfg) === 'code'
+            ? $t('Barzahlung ist nur nach Rücksprache möglich: Schreib uns kurz, dann bekommst du einen Barzahl-Code.',
+                 'Cash payment is only possible after talking to us: send us a short message and you will get a cash code.')
+            : $t('Mit Shirt-Bestellung ist Barzahlung nur nach Rücksprache möglich: Schreib uns kurz, dann bekommst du einen Barzahl-Code.',
+                 'With a shirt order, cash payment is only possible after talking to us: send us a short message and you will get a cash code.');
+        $out .= '<div class="swpa-cashcode" hidden data-rule="' . esc_attr(swpa_cash_rule($cfg)) . '">'
+            . $f('cash_code', $t('Barzahl-Code', 'Cash code'), 'text', false, 'maxlength="32" autocomplete="off"',
+                 $hint . (is_email($mail) ? ' ' . esc_html($mail) : '')) . '</div>';
+    }
     if (!empty($cfg['codes'])) {
         $out .= $f('code', $t('Rabattcode (optional)', 'Discount code (optional)'), 'text', false, 'maxlength="32" autocomplete="off" class="swpa-code"',
             $t('Auch für Kampfrichter-, Orga- und Instruktor-Tickets. Wenn du keinen Code hast, sprich bitte vorher mit dem Event-Team. Der Rabatt wird beim Absenden geprüft und in Bestätigung und Rechnung abgezogen.',

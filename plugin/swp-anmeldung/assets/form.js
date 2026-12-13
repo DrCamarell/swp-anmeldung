@@ -26,7 +26,7 @@
     /* Event shirts: rows (cut, size, text) added with a button; the text is shown live on the back mockup. */
     function initShirts() {
       var box = form.querySelector('.swpa-shirts');
-      if (!box) return { sum: function () { return 0; } };
+      if (!box) return { count: function () { return 0; }, sum: function () { return 0; } };
       var cuts = [];
       try { cuts = JSON.parse(box.dataset.cuts || '[]'); } catch (e) { cuts = []; }
       var price = Number(box.dataset.price) || 0, namePrice = Number(box.dataset.namePrice) || 0, max = Number(box.dataset.max) || 1;
@@ -76,6 +76,7 @@
         update();
       });
       return {
+        count: function () { return rows.children.length; },
         sum: function () {
           var t = 0;
           Array.prototype.forEach.call(rows.children, function (row) {
@@ -122,6 +123,13 @@
         box.hidden = !on;
         box.querySelectorAll('input').forEach(function (el) { el.disabled = !on; });
       });
+      // cash code field: only when cash is chosen and the event rule needs a code (always, or with a shirt order)
+      var cashBox = form.querySelector('.swpa-cashcode'), cashRadio = form.querySelector('input[name="payment"][value="cash"]');
+      if (cashBox) {
+        var needCode = !!cashRadio && cashRadio.checked && (cashBox.dataset.rule === 'code' || (cashBox.dataset.rule === 'noshirt' && shirts.count() > 0));
+        cashBox.hidden = !needCode;
+        cashBox.querySelectorAll('input').forEach(function (el) { el.disabled = !needCode; });
+      }
       var n = Object.keys(days).length;
       if (n > 0 && dayPrices.length) {
         var ticket = Number(dayPrices[Math.min(n, dayPrices.length) - 1]) || 0;

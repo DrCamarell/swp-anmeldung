@@ -496,7 +496,16 @@ function swpa_admin_event_form(array $cfg): void {
     foreach (SWPA_PAYMENTS as $k => [$de]) {
         echo '<label style="margin-right:1.5em"><input type="checkbox" name="cfg[payments][]" value="' . esc_attr($k) . '"' . checked(in_array($k, $cfg['payments'], true), true, false) . '> ' . esc_html($de) . '</label>';
     }
-    echo '</td></tr>'
+    $rule = swpa_cash_rule($cfg);
+    echo '<p style="margin-top:.6em"><label>Barzahlung: <select name="cfg[cash_rule]">'
+        . '<option value="free"' . selected($rule, 'free', false) . '>immer möglich</option>'
+        . '<option value="noshirt"' . selected($rule, 'noshirt', false) . '>nicht mit Shirt-Bestellung (Ausnahme: Barzahl-Code)</option>'
+        . '<option value="code"' . selected($rule, 'code', false) . '>nur mit Barzahl-Code</option></select></label></p>'
+        . '<p><label>Barzahl-Codes (einer pro Zeile oder mit Komma getrennt)<br><textarea name="cfg[cash_codes]" rows="2" class="large-text" placeholder="BAR-ANNA">'
+        . esc_textarea(implode("\n", (array) ($cfg['cash_codes'] ?? []))) . '</textarea></label></p>'
+        . '<p class="description">Wer bar zahlen will, muss uns vorher kontaktieren und bekommt einen Code; mit gültigem Code geht Barzahlung auch mit Shirt. '
+        . 'Im Formular erscheint das Code-Feld nur, wenn die Regel greift. Im Backend (Ticket bearbeiten) gilt die Regel nicht.</p>'
+        . '</td></tr>'
         . '<tr><th>Zahlungsfrist (Tage)</th><td><input type="number" min="0" max="90" name="cfg[pay_days]" value="' . (int) $cfg['pay_days'] . '" class="small-text"></td></tr>'
         . '<tr><th>Link Datenschutzerklärung</th><td><input type="url" name="cfg[privacy_url]" value="' . esc_attr($cfg['privacy_url']) . '" class="large-text"></td></tr>'
         . '<tr><th>Infotext über dem Formular</th><td><div class="swpa-two"><label>Deutsch<textarea name="cfg[info_de]" rows="4">' . esc_textarea($cfg['info_de']) . '</textarea></label>'

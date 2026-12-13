@@ -69,6 +69,17 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
     }
     if (!in_array($d['payment'], $cfg['payments'], true)) {
         $e['payment'] = $t('Bitte die Zahlungsart wählen.', 'Please choose a payment method.');
+    } elseif ($d['payment'] === 'cash') {
+        $cc = swpa_code_norm((string) ($in['cash_code'] ?? ''));
+        if (!swpa_cash_allowed($cfg, (bool) $d['shirts'], $cc)) {
+            $e['payment'] = swpa_cash_rule($cfg) === 'code' || $cc !== ''
+                ? $t('Barzahlung geht nur nach Rücksprache mit uns – bitte den Barzahl-Code eingeben oder per Überweisung zahlen.',
+                     'Cash payment is only possible after talking to us – please enter the cash code or pay by bank transfer.')
+                : $t('Mit Shirt-Bestellung ist Barzahlung nur nach Rücksprache möglich – bitte uns kontaktieren (du bekommst einen Barzahl-Code) oder per Überweisung zahlen.',
+                     'With a shirt order, cash payment is only possible after talking to us – please contact us (you will get a cash code) or pay by bank transfer.');
+        } elseif ($cc !== '' && in_array($cc, (array) ($cfg['cash_codes'] ?? []), true)) {
+            $d['cash_code'] = $cc;
+        }
     }
     $main = false;
     $active = false;   // takes part in a tournament or workshop
