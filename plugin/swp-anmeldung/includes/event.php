@@ -34,6 +34,8 @@ function swpa_event_template(): array {
         'day_prices' => [40, 60],
         // workshop only (no tournament): this percentage of the day ticket price
         'workshop_pct' => 50,
+        'workshop_price' => 30,   // workshop only (no tournament): fixed ticket price ('' = percentage of the day ticket)
+        'workshop_combo' => 50,   // tournament on one day + workshop on a day without tournament: ticket price ('' = normal day prices)
         // discount codes: code, label, percent and/or amount off, also on extras (buffet, rental), ticket type, max. uses (0 = unlimited)
         'codes'    => [],
         'items'    => [
@@ -367,6 +369,8 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'slug'     => sanitize_title(wp_unslash((string) ($raw['slug'] ?? ''))),
         'abbr'     => substr((string) preg_replace('/[^A-Z0-9]/', '', strtoupper((string) ($raw['abbr'] ?? ''))), 0, 10),
         'workshop_pct' => max(0, min(100, (int) ($raw['workshop_pct'] ?? 100))),
+        'workshop_price' => trim((string) ($raw['workshop_price'] ?? '')) === '' ? '' : round(max(0, (float) str_replace(',', '.', (string) $raw['workshop_price'])), 2),
+        'workshop_combo' => trim((string) ($raw['workshop_combo'] ?? '')) === '' ? '' : round(max(0, (float) str_replace(',', '.', (string) $raw['workshop_combo'])), 2),
         'codes'    => [],
         'title_de' => $txt($raw['title_de'] ?? ''), 'title_en' => $txt($raw['title_en'] ?? ''),
         'open'     => preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d$/', (string) ($raw['open'] ?? '')) ? $raw['open'] : '',
@@ -538,6 +542,17 @@ function swpa_event_code(array $cfg, string $code): ?array {
 }
 
 /** Percentage of the day ticket for workshop-only registrations (older events without the setting: 50). */
+/** Fixed prices ('' = not set): workshop only / tournament + workshop on another day. */
+function swpa_workshop_price(array $cfg): ?float {
+    $v = $cfg['workshop_price'] ?? '';
+    return $v === '' || $v === null ? null : (float) $v;
+}
+
+function swpa_workshop_combo(array $cfg): ?float {
+    $v = $cfg['workshop_combo'] ?? '';
+    return $v === '' || $v === null ? null : (float) $v;
+}
+
 function swpa_workshop_pct(array $cfg): float {
     return (float) ($cfg['workshop_pct'] ?? 50);
 }

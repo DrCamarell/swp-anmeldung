@@ -26,7 +26,7 @@ $cfg = swpa_event_template();
 $cfg['slug'] = 'code-test'; $cfg['title_de'] = 'Code-Test'; $cfg['title_en'] = 'Code test'; $cfg['active'] = true;
 $cfg['open'] = '2026-01-01T00:00'; $cfg['close'] = '2027-02-05T23:59'; $cfg['end'] = '2027-02-07';
 $raw = $cfg;   // through the backend sanitizer like a save in the event editor
-$raw['abbr'] = 'ct 2027!'; $raw['workshop_pct'] = '50'; $raw['day_prices'] = '40; 60';
+$raw['abbr'] = 'ct 2027!'; $raw['workshop_pct'] = '50'; $raw['workshop_price'] = ''; $raw['workshop_combo'] = ''; $raw['day_prices'] = '40; 60';
 $raw['codes'] = [['code' => ' orga 27 ', 'label' => 'Orga', 'pct' => '100', 'amount' => '0', 'extras' => '', 'type' => 'orga', 'max' => '2'],
                  ['code' => 'FIVE', 'label' => '', 'pct' => '0', 'amount' => '5', 'extras' => '1', 'type' => 'participant', 'max' => '0'],
                  ['code' => 'five', 'label' => 'dup', 'pct' => '10']];
@@ -83,7 +83,7 @@ ok("workshop-only line label", any("nur Workshop" in l for l in prices["lines_ws
 # codes of the PO (11.12.2026): free incl. food, orga/helper fixed 20 EUR with tournament (food paid), 50 % ticket
 cp = php_json(f"""
 $cfg = swpa_event_cfg({EID});
-$raw = $cfg; $raw['day_prices'] = '40; 60'; $raw['workshop_pct'] = '50';
+$raw = $cfg; $raw['day_prices'] = '40; 60'; $raw['workshop_pct'] = '50'; $raw['workshop_price'] = ''; $raw['workshop_combo'] = '';
 $raw['questions'] = array_map(fn($q) => ['options' => implode("\\n", array_map(fn($o) => $o['de'] . '|' . $o['en'], $q['options']))] + $q, $cfg['questions']);
 $raw['codes'] = array_merge($cfg['codes'], [
   ['code' => 'FREI', 'label' => 'Freiticket', 'pct' => '100', 'amount' => '0', 'fixed' => '', 'extras' => '1', 'type' => 'participant', 'max' => '0'],

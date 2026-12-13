@@ -186,7 +186,28 @@ function swpa_reg_workshop_only(array $cfg, array $items): bool {
 /** Day ticket price of a selection (workshop only: reduced by the event's percentage). */
 function swpa_reg_ticket(array $cfg, array $items): float {
     $p = swpa_ticket_price($cfg, count(swpa_reg_days($cfg, $items)));
-    return swpa_reg_workshop_only($cfg, $items) ? round($p * swpa_workshop_pct($cfg) / 100, 2) : $p;
+    if (swpa_reg_workshop_only($cfg, $items)) {
+        $fixed = swpa_workshop_price($cfg);
+        return $fixed !== null ? $fixed : round($p * swpa_workshop_pct($cfg) / 100, 2);
+    }
+    // tournament on one day + workshop on a day without tournament: own price
+    $combo = swpa_workshop_combo($cfg);
+    return $combo !== null && swpa_reg_workshop_day_extra($cfg, $items) ? $combo : $p;
+}
+
+/** Is there a workshop on a day without a tournament (while a tournament is booked on another day)? */
+function swpa_reg_workshop_day_extra(array $cfg, array $items): bool {
+    $tour = [];
+    $ws = [];
+    foreach ($items as $k) {
+        $it = swpa_item($cfg, $k);
+        if ($it && $it['day'] !== '' && $it['group'] === 'tournament') {
+            $tour[$it['day']] = true;
+        } elseif ($it && $it['day'] !== '' && $it['group'] === 'workshop') {
+            $ws[$it['day']] = true;
+        }
+    }
+    return $tour && array_diff_key($ws, $tour);
 }
 
 /**
@@ -366,11 +387,14 @@ function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
         $n = count($days);
         if (swpa_reg_workshop_only($cfg, $items)) {
             $pct = rtrim(rtrim(number_format(swpa_workshop_pct($cfg), 1, $lang === 'en' ? '.' : ',', ''), '0'), '.,');
-            $label = $n === 1 ? swpa_t($lang, "Workshopticket $names (nur Workshop, $pct % des Tagestickets)", "Workshop ticket $names (workshop only, $pct % of the day ticket)")
-                              : swpa_t($lang, "Workshopticket $n Tage: $names (nur Workshop, $pct % des Tickets)", "Workshop ticket $n days: $names (workshop only, $pct % of the ticket)");
+            $label = swpa_workshop_price($cfg) !== null ? swpa_t($lang, "Workshopticket $names (nur Workshop, ohne Turnier)", "Workshop ticket $names (workshop only, no tournament)")
+                   : ($n === 1 ? swpa_t($lang, "Workshopticket $names (nur Workshop, $pct % des Tagestickets)", "Workshop ticket $names (workshop only, $pct % of the day ticket)")
+                              : swpa_t($lang, "Workshopticket $n Tage: $names (nur Workshop, $pct % des Tickets)", "Workshop ticket $n days: $names (workshop only, $pct % of the ticket)"));
         } else {
-            $label = $n === 1 ? swpa_t($lang, "Tagesticket $names (Turnier und/oder Workshop)", "Day ticket $names (tournament and/or workshop)")
-                              : swpa_t($lang, "$n Tage: $names (Turnier und/oder Workshop)", "$n days: $names (tournament and/or workshop)");
+            $label = swpa_reg_ticket($cfg, $items) !== swpa_ticket_price($cfg, $n) && swpa_workshop_combo($cfg) !== null
+                ? swpa_t($lang, "$n Tage: $names (Turnier + Workshop an einem anderen Tag)", "$n days: $names (tournament + workshop on another day)")
+                : ($n === 1 ? swpa_t($lang, "Tagesticket $names (Turnier und/oder Workshop)", "Day ticket $names (tournament and/or workshop)")
+                              : swpa_t($lang, "$n Tage: $names (Turnier und/oder Workshop)", "$n days: $names (tournament and/or workshop)"));
         }
         $out[] = ['label' => $label, 'price' => swpa_reg_ticket($cfg, $items)];
     }

@@ -166,3 +166,8 @@ fieldset > .swpa-field.swpa-wide { margin-top: 1em; }
 }
 .swpa-item-help { display: block; font-weight: 400; margin-top: .15em; }
 .swpa-form [data-when][hidden] { display: none; }
+
+.swpa-baseprice { margin: 0 0 1.2em; padding: .9em 1.1em; border: 2px solid currentColor; border-radius: 6px; background: rgba(127,127,127,.08); }
+.swpa-baseprice-main { font-size: 1.5em; line-height: 1.3; }
+.swpa-baseprice-main strong { font-weight: 700; }
+.swpa-baseprice-note { margin-top: .3em; font-size: .95em; opacity: .85; }

@@ -14,6 +14,8 @@
     var dayPrices = [];
     try { dayPrices = JSON.parse(form.dataset.dayPrices || '[]'); } catch (e) { dayPrices = []; }
     var workshopPct = form.dataset.workshopPct !== undefined ? Number(form.dataset.workshopPct) : 100;
+    var workshopPrice = form.dataset.workshopPrice ? Number(form.dataset.workshopPrice) : null;
+    var workshopCombo = form.dataset.workshopCombo ? Number(form.dataset.workshopCombo) : null;
     var codeEl = form.elements.code;
     var items = Array.prototype.slice.call(form.querySelectorAll('input[name="items[]"]'));
     var ecBox = form.querySelector('.swpa-emergency');
@@ -133,7 +135,9 @@
       var n = Object.keys(days).length;
       if (n > 0 && dayPrices.length) {
         var ticket = Number(dayPrices[Math.min(n, dayPrices.length) - 1]) || 0;
-        if (!Object.keys(tourDays).length) ticket = Math.round(ticket * workshopPct) / 100;   // workshop only
+        var wsExtra = Object.keys(days).some(function (d) { return !tourDays[d]; });
+        if (!Object.keys(tourDays).length) ticket = workshopPrice !== null ? workshopPrice : Math.round(ticket * workshopPct) / 100;   // workshop only
+        else if (workshopCombo !== null && wsExtra) ticket = workshopCombo;   // tournament + workshop on a day without tournament
         sum += ticket;
       }
       items.forEach(function (cb) { if (cb.checked) sum += Number(cb.dataset.price) || 0; });

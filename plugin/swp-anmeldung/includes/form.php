@@ -56,12 +56,23 @@ function swpa_shortcode($atts): string {
 
     $out .= '<form class="swpa-form" novalidate data-endpoint="' . esc_url(rest_url('swpa/v1/register')) . '"'
         . (is_user_logged_in() ? ' data-nonce="' . esc_attr(wp_create_nonce('wp_rest')) . '"' : '')
-        . ' data-lang="' . $lang . '" data-day-prices="' . esc_attr(wp_json_encode(array_values($cfg['day_prices'] ?? []))) . '" data-workshop-pct="' . esc_attr((string) swpa_workshop_pct($cfg)) . '" data-rank-fee="' . esc_attr((string) (float) ($cfg['rank_fee'] ?? 0)) . '" data-rank-mode="' . esc_attr((string) ($cfg['rank_mode'] ?? 'each')) . '">';
+        . ' data-lang="' . $lang . '" data-day-prices="' . esc_attr(wp_json_encode(array_values($cfg['day_prices'] ?? []))) . '" data-workshop-pct="' . esc_attr((string) swpa_workshop_pct($cfg)) . '" data-workshop-price="' . esc_attr((string) (swpa_workshop_price($cfg) ?? '')) . '" data-workshop-combo="' . esc_attr((string) (swpa_workshop_combo($cfg) ?? '')) . '" data-rank-fee="' . esc_attr((string) (float) ($cfg['rank_fee'] ?? 0)) . '" data-rank-mode="' . esc_attr((string) ($cfg['rank_mode'] ?? 'each')) . '">';
     $out .= ($preview ? '<input type="hidden" name="preview" value="1">' : '') . '<input type="hidden" name="event" value="' . esc_attr($cfg['slug']) . '"><input type="hidden" name="lang" value="' . $lang . '">';
     $out .= '<div class="swpa-hp" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>';
     $info = swpa_t($lang, $cfg['info_de'], $cfg['info_en']);
     if ($info !== '') {
         $out .= '<div class="swpa-info">' . wp_kses_post(wpautop($info)) . '</div>';
+    }
+
+    // base ticket price, large at the top
+    if (!empty($cfg['day_prices'])) {
+        $bp = [];
+        foreach ($cfg['day_prices'] as $i => $p) {
+            $bp[] = ($i === 0 ? $t('1 Tag', '1 day') : ($i + 1) . ' ' . $t('Tage', 'days')) . ' <strong>' . esc_html(swpa_money((float) $p, $lang)) . '</strong>';
+        }
+        $out .= '<div class="swpa-baseprice"><div class="swpa-baseprice-main">' . $t('Grundticketpreis', 'Base ticket price') . ': ' . implode(' / ', $bp) . '</div>'
+            . '<div class="swpa-baseprice-note">' . $t('Dein Preis passt sich individuell an deine Auswahl an (Turniere, Workshops, Extras). Die Summe siehst du unten und laufend beim Auswählen.',
+                                                       'Your price adapts to your selection (tournaments, workshops, extras). You see the total below and while you choose.') . '</div></div>';
     }
 
     // person
@@ -94,9 +105,11 @@ function swpa_shortcode($atts): string {
         }
         $out .= '<p class="swpa-hint">' . $t('Ticket mit Turnier- und/oder Workshopteilnahme', 'Ticket with tournament and/or workshop participation')
             . ' – ' . esc_html(implode(', ', $parts)) . '. '
-            . (swpa_workshop_pct($cfg) < 100 ? esc_html(swpa_t($lang, 'Nur Workshop (ohne Turnier): ', 'Workshop only (no tournament): ')
+            . (swpa_workshop_price($cfg) !== null ? esc_html(swpa_t($lang, 'Nur Workshop (ohne Turnier): ', 'Workshop only (no tournament): ') . swpa_money(swpa_workshop_price($cfg), $lang) . '. ')
+                . (swpa_workshop_combo($cfg) !== null ? esc_html(swpa_t($lang, 'Turnier an einem Tag und Workshop an einem anderen Tag: ', 'Tournament on one day and workshop on another day: ') . swpa_money(swpa_workshop_combo($cfg), $lang) . '. ') : '')
+            : (swpa_workshop_pct($cfg) < 100 ? esc_html(swpa_t($lang, 'Nur Workshop (ohne Turnier): ', 'Workshop only (no tournament): ')
                 . rtrim(rtrim(number_format(swpa_workshop_pct($cfg), 1, $lang === 'en' ? '.' : ',', ''), '0'), '.,') . ' % '
-                . swpa_t($lang, 'davon', 'of that')) . '. ' : '')
+                . swpa_t($lang, 'davon', 'of that')) . '. ' : ''))
             . $t('Besucher/innen zahlen nichts.', 'Spectators are free.') . '</p>';
     }
     if ((float) ($cfg['rank_fee'] ?? 0) > 0) {
