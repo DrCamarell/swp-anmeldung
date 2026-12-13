@@ -138,6 +138,9 @@
       }
       items.forEach(function (cb) { if (cb.checked) sum += Number(cb.dataset.price) || 0; });
       sum += shirts.sum();
+      var rankFee = Number(form.dataset.rankFee) || 0, rankN = items.filter(function (cb) { return cb.checked && cb.dataset.ddhf === '1'; }).length;
+      if (form.dataset.rankMode === 'once') rankN = Math.min(1, rankN);
+      sum += rankFee * rankN;
       items.forEach(function (cb) { cb.closest('label').classList.toggle('swpa-on', cb.checked); });
       if (totalEl) totalEl.textContent = money(sum, lang)
         + (codeEl && codeEl.value.trim() ? T(' (vor Rabatt)', ' (before discount)') : '');

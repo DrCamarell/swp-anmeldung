@@ -228,8 +228,9 @@ function swpa_reg_price(array $cfg, array $items, ?array $disc = null, array $sh
         $base = $ticket + (!empty($disc['extras']) ? $extras : 0);
         $discount = round(min($base, $base * (float) $disc['pct'] / 100 + (float) $disc['amount']), 2);
     }
-    return ['ticket' => round($ticket, 2), 'extras' => round($extras, 2), 'discount' => $discount, 'shirts' => round($shirtSum, 2),
-            'total' => round($ticket + $extras - $discount + $shirtSum, 2)];
+    $rank = swpa_rank_fee($cfg, $items)[1];   // ranking fee is passed on: never discounted
+    return ['ticket' => round($ticket, 2), 'extras' => round($extras, 2), 'discount' => $discount, 'shirts' => round($shirtSum, 2), 'ranking' => $rank,
+            'total' => round($ticket + $extras - $discount + $shirtSum + $rank, 2)];
 }
 
 function swpa_reg_total(array $cfg, array $items, ?array $disc = null, array $shirts = []): float {
@@ -387,6 +388,11 @@ function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
         $inTicket = $it['price'] <= 0 && in_array($it['group'], ['tournament', 'workshop'], true) && !empty($cfg['day_prices']);
         $out[] = ['label' => $label, 'price' => $inTicket ? null : (float) $it['price']];
     }
+    [$rn, $ramount] = swpa_rank_fee($cfg, $items);
+    if ($rn > 0) {
+        $rl = swpa_t($lang, $cfg['rank_de'] ?? 'Ranglistenpauschale (DDHF)', ($cfg['rank_en'] ?? '') ?: 'Ranking fee (DDHF)');
+        $out[] = ['label' => $rl . ($rn > 1 ? " × $rn" : ''), 'price' => $ramount];
+    }
     foreach ((array) ($reg['data']['shirts'] ?? []) as $sh) {
         $out[] = ['label' => swpa_shirt_label($cfg, (array) $sh, $lang), 'price' => swpa_shirt_price($cfg, (array) $sh)];
     }
@@ -421,7 +427,7 @@ function swpa_reg_compute_total(array $cfg, array $data, string $type, $override
     $disc = $data['discount'] ?? null;
     $shirts = (array) ($data['shirts'] ?? []);
     // free ticket types still pay for their shirts
-    return $type === 'participant' || $disc ? swpa_reg_total($cfg, $data['items'] ?? [], $disc, $shirts) : swpa_reg_price($cfg, [], null, $shirts)['shirts'];
+    return $type === 'participant' || $disc ? swpa_reg_total($cfg, $data['items'] ?? [], $disc, $shirts) : array_sum(array_intersect_key(swpa_reg_price($cfg, $data['items'] ?? [], null, $shirts), ['shirts' => 1, 'ranking' => 1]));
 }
 
 /** Re-calculate and store the total from the stored data. Returns the new total. */

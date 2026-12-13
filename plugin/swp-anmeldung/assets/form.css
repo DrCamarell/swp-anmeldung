@@ -69,6 +69,7 @@ fieldset > .swpa-field.swpa-wide { margin-top: 1em; }
 .swpa-item input { width: 1.15em; height: 1.15em; margin: 0; accent-color: var(--swpa-accent); }
 .swpa-price { font-weight: 600; white-space: nowrap; color: var(--swpa-accent); }
 .swpa-note { grid-column: 2 / -1; font-size: .85em; color: var(--swpa-err); }
+.swpa-note.swpa-rank-note { color: inherit; opacity: .75; }
 .swpa-full, .swpa-off { opacity: .55; cursor: not-allowed; }
 
 /* radios, checkboxes, questions */

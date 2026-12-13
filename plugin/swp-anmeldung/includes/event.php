@@ -19,7 +19,7 @@ function swpa_event_template(): array {
     // ddhf/liga: a tournament counts for the DDHF ranking / HEMA Ratings resp. the TdS league (decides which transfer consents are needed)
     $it = fn($group, $day, $de, $en, $price, $cap = 0, $women = false, $help_de = '', $help_en = '', $ddhf = true, $liga = true) =>
         ['key' => swpa_key(), 'group' => $group, 'day' => $day, 'de' => $de, 'en' => $en, 'price' => $price, 'cap' => $cap, 'women' => $women,
-         'help_de' => $help_de, 'help_en' => $help_en, 'help_url' => '', 'ddhf' => $ddhf, 'liga' => $liga];
+         'help_de' => $help_de, 'help_en' => $help_en, 'help_url_de' => '', 'help_url_en' => '', 'ddhf' => $ddhf, 'liga' => $liga];
     $opt = fn(...$o) => array_map(fn($x) => ['key' => swpa_key(), 'de' => $x[0], 'en' => $x[1]], $o);
     return [
         'slug'     => '',
@@ -105,6 +105,11 @@ function swpa_event_template(): array {
         'payments' => ['transfer', 'cash'],
         'cash_rule' => 'noshirt',   // free | noshirt (cash not with a shirt) | code (cash only with a code)
         'cash_codes' => [],
+        'rank_fee' => 0,   // ranking fee for DDHF tournaments (0 = off), set per event
+        'rank_mode' => 'each',
+        'rank_de' => 'Ranglistenpauschale (DDHF)', 'rank_en' => 'Ranking fee (DDHF)',
+        'rank_help_de' => 'Für Turniere, die in die DDHF-Rangliste eingehen, erheben wir eine Ranglistenpauschale. Sie wird zum Preis addiert und nicht rabattiert.',
+        'rank_help_en' => 'For tournaments that count for the DDHF ranking we charge a ranking fee. It is added to the price and not discounted.',
         'pay_days' => 14,
         'privacy_url' => '',
     ];
@@ -135,6 +140,22 @@ const SWPA_CONSENT_WHEN_DEFAULT = ['ddhfhr' => 'ddhf', 'hranon' => 'ddhf', 'liga
 /** Does a tournament item count for the DDHF/HEMA Ratings ('ddhf') or the TdS league ('liga')? Missing flag = yes. */
 function swpa_item_counts_for(array $it, string $what): bool {
     return ($it['group'] ?? '') === 'tournament' && ($it[$what] ?? true);
+}
+
+/** Ranking fee of a selection: [number of charged units, amount]. Charged for DDHF tournaments (each, or once per registration). */
+function swpa_rank_fee(array $cfg, array $items): array {
+    $fee = (float) ($cfg['rank_fee'] ?? 0);
+    $n = 0;
+    foreach ($items as $k) {
+        $it = swpa_item($cfg, (string) $k);
+        if ($fee > 0 && $it && swpa_item_counts_for($it, 'ddhf')) {
+            $n++;
+        }
+    }
+    if (($cfg['rank_mode'] ?? 'each') === 'once') {
+        $n = min(1, $n);
+    }
+    return [$n, round($n * $fee, 2)];
 }
 
 /** Is a consent relevant for a selection of items (see SWPA_CONSENT_WHEN)? */
@@ -361,6 +382,11 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'privacy_url' => esc_url_raw(wp_unslash((string) ($raw['privacy_url'] ?? ''))),
         'payments' => array_values(array_intersect(array_keys(SWPA_PAYMENTS), (array) ($raw['payments'] ?? []))),
         'cash_rule' => in_array($raw['cash_rule'] ?? '', ['free', 'noshirt', 'code'], true) ? (string) $raw['cash_rule'] : 'noshirt',
+        'rank_fee' => round(max(0, min(100, (float) str_replace(',', '.', (string) ($raw['rank_fee'] ?? 0)))), 2),
+        'rank_mode' => ($raw['rank_mode'] ?? '') === 'once' ? 'once' : 'each',
+        'rank_de' => $txt($raw['rank_de'] ?? '') ?: 'Ranglistenpauschale (DDHF)', 'rank_en' => $txt($raw['rank_en'] ?? '') ?: 'Ranking fee (DDHF)',
+        'rank_help_de' => sanitize_textarea_field(wp_unslash((string) ($raw['rank_help_de'] ?? ''))),
+        'rank_help_en' => sanitize_textarea_field(wp_unslash((string) ($raw['rank_help_en'] ?? ''))),
         'cash_codes' => array_values(array_unique(array_filter(array_map('swpa_code_norm', preg_split('/[\s,;]+/', is_array($raw['cash_codes'] ?? null) ? implode(' ', $raw['cash_codes']) : (string) wp_unslash($raw['cash_codes'] ?? '')))))),
         'days' => [], 'items' => [], 'ddhf' => [], 'consents' => [], 'questions' => [],
         'day_prices' => array_values(array_map(fn($v) => round(max(0, (float) str_replace(',', '.', trim($v))), 2),
@@ -388,7 +414,9 @@ function swpa_event_sanitize(array $raw, array $old): array {
             'cap'   => max(0, (int) ($it['cap'] ?? 0)),
             'women' => !empty($it['women']),
             'help_de' => $txt($it['help_de'] ?? ''), 'help_en' => $txt($it['help_en'] ?? ''),
-            'help_url' => esc_url_raw(wp_unslash((string) ($it['help_url'] ?? ''))),
+            // link per language; an old single link ('help_url') counts as the German one
+            'help_url_de' => esc_url_raw(wp_unslash((string) (($it['help_url_de'] ?? '') ?: ($it['help_url'] ?? '')))),
+            'help_url_en' => esc_url_raw(wp_unslash((string) ($it['help_url_en'] ?? ''))),
             'ddhf'  => !empty($it['ddhf']), 'liga' => !empty($it['liga']),
         ];
     }

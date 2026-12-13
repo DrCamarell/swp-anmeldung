@@ -56,7 +56,7 @@ function swpa_shortcode($atts): string {
 
     $out .= '<form class="swpa-form" novalidate data-endpoint="' . esc_url(rest_url('swpa/v1/register')) . '"'
         . (is_user_logged_in() ? ' data-nonce="' . esc_attr(wp_create_nonce('wp_rest')) . '"' : '')
-        . ' data-lang="' . $lang . '" data-day-prices="' . esc_attr(wp_json_encode(array_values($cfg['day_prices'] ?? []))) . '" data-workshop-pct="' . esc_attr((string) swpa_workshop_pct($cfg)) . '">';
+        . ' data-lang="' . $lang . '" data-day-prices="' . esc_attr(wp_json_encode(array_values($cfg['day_prices'] ?? []))) . '" data-workshop-pct="' . esc_attr((string) swpa_workshop_pct($cfg)) . '" data-rank-fee="' . esc_attr((string) (float) ($cfg['rank_fee'] ?? 0)) . '" data-rank-mode="' . esc_attr((string) ($cfg['rank_mode'] ?? 'each')) . '">';
     $out .= ($preview ? '<input type="hidden" name="preview" value="1">' : '') . '<input type="hidden" name="event" value="' . esc_attr($cfg['slug']) . '"><input type="hidden" name="lang" value="' . $lang . '">';
     $out .= '<div class="swpa-hp" aria-hidden="true"><input type="text" name="website" tabindex="-1" autocomplete="off"></div>';
     $info = swpa_t($lang, $cfg['info_de'], $cfg['info_en']);
@@ -99,6 +99,12 @@ function swpa_shortcode($atts): string {
                 . swpa_t($lang, 'davon', 'of that')) . '. ' : '')
             . $t('Besucher/innen zahlen nichts.', 'Spectators are free.') . '</p>';
     }
+    if ((float) ($cfg['rank_fee'] ?? 0) > 0) {
+        $rh = trim(swpa_t($lang, $cfg['rank_help_de'] ?? '', ($cfg['rank_help_en'] ?? '') ?: ($cfg['rank_help_de'] ?? '')));
+        $out .= '<p class="swpa-hint swpa-rank-hint"><strong>' . esc_html(swpa_t($lang, $cfg['rank_de'] ?? 'Ranglistenpauschale (DDHF)', ($cfg['rank_en'] ?? '') ?: 'Ranking fee (DDHF)')) . ': '
+            . esc_html(swpa_money((float) $cfg['rank_fee'], $lang)) . ' ' . esc_html(($cfg['rank_mode'] ?? 'each') === 'once' ? swpa_t($lang, 'einmal je Anmeldung', 'once per registration') : swpa_t($lang, 'je DDHF-Turnier', 'per DDHF tournament'))
+            . '</strong>' . ($rh !== '' ? ' – ' . esc_html($rh) : '') . '</p>';
+    }
     $days = $cfg['days'];
     $days[] = ['key' => '', 'de' => 'Weitere', 'en' => 'More'];
     foreach ($days as $day) {
@@ -121,6 +127,7 @@ function swpa_shortcode($atts): string {
                     . '<span class="swpa-price">' . esc_html($it['price'] > 0 ? '+ ' . swpa_money($it['price'], $lang)
                         : (in_array($g, ['tournament', 'workshop'], true) && !empty($cfg['day_prices']) ? swpa_t($lang, 'im Ticket', 'in ticket') : swpa_t($lang, 'kostenlos', 'free'))) . '</span>'
                     . ($full ? '<span class="swpa-note">' . $t('ausgebucht', 'fully booked') . '</span>' : '')
+                    . ((float) ($cfg['rank_fee'] ?? 0) > 0 && swpa_item_counts_for($it, 'ddhf') ? '<span class="swpa-note swpa-rank-note">+ ' . esc_html(swpa_money((float) $cfg['rank_fee'], $lang) . ' ' . swpa_t($lang, 'Ranglistenpauschale', 'ranking fee')) . '</span>' : '')
                     . ($left !== null && $left <= 5 ? '<span class="swpa-note">' . $t("noch $left Plätze", "$left places left") . '</span>' : '')
                     . '</label>';
             }
@@ -229,7 +236,8 @@ function swpa_shortcode($atts): string {
 /** Short hint under an item, with a link to the event page if one is set. */
 function swpa_item_help_html(array $it, string $lang): string {
     $txt = swpa_t($lang, $it['help_de'] ?? '', ($it['help_en'] ?? '') ?: ($it['help_de'] ?? ''));
-    $url = (string) ($it['help_url'] ?? '');
+    $de = (string) (($it['help_url_de'] ?? '') ?: ($it['help_url'] ?? ''));   // an old single link counts as the German one
+    $url = $lang === 'en' ? (string) (($it['help_url_en'] ?? '') ?: $de) : $de;
     if ($txt === '' && $url === '') {
         return '';
     }

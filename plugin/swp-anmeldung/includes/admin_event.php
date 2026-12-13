@@ -490,6 +490,12 @@ function swpa_admin_event_form(array $cfg): void {
         . '<p class="description">Preis für 1 Tag; 2 Tage; … mit Turnier- und/oder Workshopteilnahme, getrennt durch Semikolon (z.B. <code>40; 60</code>). Leer = es zählen nur die Preise der einzelnen Positionen. Buffet und Leihwaffen kommen immer extra dazu.</p></td></tr>'
         . '<tr><th>Nur Workshop (ohne Turnier)</th><td><input type="number" min="0" max="100" name="cfg[workshop_pct]" value="' . esc_attr((string) swpa_workshop_pct($cfg)) . '" class="small-text"> % des Ticketpreises'
         . '<p class="description">Gilt, wenn jemand Workshops bucht, aber kein Turnier. 100 = kein Nachlass.</p></td></tr>'
+        . '<tr><th>Ranglistenpauschale</th><td><input type="text" name="cfg[rank_fee]" value="' . esc_attr(rtrim(rtrim(number_format((float) ($cfg['rank_fee'] ?? 0), 2, ',', ''), '0'), ',')) . '" class="small-text" placeholder="0"> €  '
+        . '<select name="cfg[rank_mode]"><option value="each"' . selected($cfg['rank_mode'] ?? 'each', 'each', false) . '>je DDHF-Turnier</option><option value="once"' . selected($cfg['rank_mode'] ?? 'each', 'once', false) . '>einmal je Anmeldung</option></select>'
+        . '<p class="description">Wird auf den Preis aufgeschlagen für Turniere mit Häkchen „DDHF/HR“ (nie rabattiert, auch Freitickets zahlen sie). 0 = aus. Erscheint als eigene Zeile in Formular-Summe, Bestätigung und Rechnung.</p>'
+        . '<div class="swpa-two"><label>Bezeichnung Deutsch<input type="text" name="cfg[rank_de]" value="' . esc_attr($cfg['rank_de'] ?? '') . '"></label><label>Englisch<input type="text" name="cfg[rank_en]" value="' . esc_attr($cfg['rank_en'] ?? '') . '"></label></div>'
+        . '<div class="swpa-two"><label>Hinweistext im Formular Deutsch<textarea name="cfg[rank_help_de]" rows="3">' . esc_textarea($cfg['rank_help_de'] ?? '') . '</textarea></label>'
+        . '<label>Englisch<textarea name="cfg[rank_help_en]" rows="3">' . esc_textarea($cfg['rank_help_en'] ?? '') . '</textarea></label></div></td></tr>'
         . '<tr><th>Notfallkontakt</th><td><label>' . $chk('cfg[emergency]', swpa_event_emergency($cfg)) . ' Name und Telefonnummer abfragen</label>'
         . '<p class="description">Pflicht, sobald ein Turnier oder Workshop gewählt ist; Besucher/innen werden nicht gefragt. Steht im Ticket und im CSV-Export, nicht in den E-Mails.</p></td></tr>'
         . '<tr><th>Zahlungsarten</th><td>';
@@ -552,8 +558,9 @@ function swpa_admin_event_form(array $cfg): void {
         ['DDHF/HR', fn($r, $p) => '<span title="Turnier zählt für DDHF-Rangliste/HEMA Ratings (dann ist die Zustimmung „bei DDHF/HR-Turnier“ Pflicht)">' . $chk("{$p}[ddhf]", $r['ddhf'] ?? true) . '</span>'],
         ['TdS-Liga', fn($r, $p) => '<span title="Turnier zählt für die TdS-Liga (dann ist die Zustimmung „bei TdS-Liga-Turnier“ Pflicht)">' . $chk("{$p}[liga]", $r['liga'] ?? true) . '</span>'],
         ['Hinweis DE / EN (optional)', fn($r, $p) => $in("{$p}[help_de]", $r['help_de'] ?? '', 'placeholder="Deutsch"') . $in("{$p}[help_en]", $r['help_en'] ?? '', 'placeholder="Englisch"')
-            . '<input type="url" name="' . $p . '[help_url]" value="' . esc_attr($r['help_url'] ?? '') . '" placeholder="Link zur Event-Seite (optional)" title="Zeigt hinter dem Hinweis einen Link „Details“">'],
-    ], $cfg['items'], ['key' => '', 'group' => 'tournament', 'day' => '', 'de' => '', 'en' => '', 'price' => 0, 'cap' => 0, 'women' => false, 'help_de' => '', 'help_en' => '', 'help_url' => '', 'ddhf' => true, 'liga' => true],
+            . '<input type="url" name="' . $p . '[help_url_de]" value="' . esc_attr($r['help_url_de'] ?? ($r['help_url'] ?? '')) . '" placeholder="Link Event-Seite Deutsch (optional)" title="Zeigt hinter dem Hinweis einen Link „Details“">'
+            . '<input type="url" name="' . $p . '[help_url_en]" value="' . esc_attr($r['help_url_en'] ?? '') . '" placeholder="Link Event-Seite Englisch (optional)" title="Leer = der deutsche Link wird auch im englischen Formular genutzt">'],
+    ], $cfg['items'], ['key' => '', 'group' => 'tournament', 'day' => '', 'de' => '', 'en' => '', 'price' => 0, 'cap' => 0, 'women' => false, 'help_de' => '', 'help_en' => '', 'help_url_de' => '', 'help_url_en' => '', 'ddhf' => true, 'liga' => true],
         'Turniere und Workshops mit Preis 0 sind im Tagesticket enthalten. Plätze 0 = unbegrenzt. Leihwaffen gibt es nur zusammen mit einem Turnier am selben Tag (im Text sagen, für welches Turnier). Zeilen ohne deutschen Text werden beim Speichern entfernt.',
         fn($r) => $usage['items'][$r['key'] ?? ''] ?? 0);
     $regs = count(swpa_reg_ids($id));
