@@ -116,8 +116,11 @@ function swpa_shortcode($atts): string {
         $rh = trim(swpa_t($lang, $cfg['rank_help_de'] ?? '', ($cfg['rank_help_en'] ?? '') ?: ($cfg['rank_help_de'] ?? '')));
         $out .= '<p class="swpa-hint swpa-rank-hint"><strong>' . esc_html(swpa_t($lang, $cfg['rank_de'] ?? 'Ranglistenpauschale (DDHF)', ($cfg['rank_en'] ?? '') ?: 'Ranking fee (DDHF)')) . ': '
             . esc_html(swpa_money((float) $cfg['rank_fee'], $lang)) . ' ' . esc_html(($cfg['rank_mode'] ?? 'each') === 'once' ? swpa_t($lang, 'einmal je Anmeldung', 'once per registration') : swpa_t($lang, 'je DDHF-Turnier', 'per DDHF tournament'))
+            . (($cfg['rank_mode'] ?? 'each') !== 'once' && ($nd = count(array_filter($cfg['items'], fn($it) => swpa_item_counts_for($it, 'ddhf')))) > 1
+                ? esc_html(swpa_t($lang, ' (bis zu ' . swpa_money((float) $cfg['rank_fee'] * $nd, $lang) . ' bei allen ' . $nd . ' Turnieren)', ' (up to ' . swpa_money((float) $cfg['rank_fee'] * $nd, $lang) . ' for all ' . $nd . ' tournaments)')) : '')
             . '</strong>' . ($rh !== '' ? ' – ' . esc_html($rh) : '') . '</p>';
     }
+    $rankEach = (float) ($cfg['rank_fee'] ?? 0) > 0 && ($cfg['rank_mode'] ?? 'each') !== 'once';
     $days = $cfg['days'];
     $days[] = ['key' => '', 'de' => 'Weitere', 'en' => 'More'];
     foreach ($days as $day) {
@@ -138,9 +141,10 @@ function swpa_shortcode($atts): string {
                     . swpa_item_help_html($it, $lang)
                     . '</span>'
                     . '<span class="swpa-price">' . esc_html($it['price'] > 0 ? '+ ' . swpa_money($it['price'], $lang)
-                        : (in_array($g, ['tournament', 'workshop'], true) && !empty($cfg['day_prices']) ? swpa_t($lang, 'im Ticket', 'in ticket') : swpa_t($lang, 'kostenlos', 'free'))) . '</span>'
+                        : ($rankEach && swpa_item_counts_for($it, 'ddhf') ? '+ ' . swpa_money((float) $cfg['rank_fee'], $lang)   // ranking fee per DDHF tournament: shown as the price on the right
+                        : (in_array($g, ['tournament', 'workshop'], true) && !empty($cfg['day_prices']) ? swpa_t($lang, 'im Ticket', 'in ticket') : swpa_t($lang, 'kostenlos', 'free')))) . '</span>'
                     . ($full ? '<span class="swpa-note">' . $t('ausgebucht', 'fully booked') . '</span>' : '')
-                    . ((float) ($cfg['rank_fee'] ?? 0) > 0 && swpa_item_counts_for($it, 'ddhf') ? '<span class="swpa-note swpa-rank-note">+ ' . esc_html(swpa_money((float) $cfg['rank_fee'], $lang) . ' ' . swpa_t($lang, 'Ranglistenpauschale', 'ranking fee')) . '</span>' : '')
+                    . ((float) ($cfg['rank_fee'] ?? 0) > 0 && swpa_item_counts_for($it, 'ddhf') ? '<span class="swpa-note swpa-rank-note">' . esc_html(($rankEach ? '' : '+ ' . swpa_money((float) $cfg['rank_fee'], $lang) . ' ') . swpa_t($lang, 'Ranglistenpauschale', 'ranking fee')) . '</span>' : '')
                     . ($left !== null && $left <= 5 ? '<span class="swpa-note">' . $t("noch $left Plätze", "$left places left") . '</span>' : '')
                     . '</label>';
             }
@@ -154,11 +158,11 @@ function swpa_shortcode($atts): string {
 
     // emergency contact (form.js shows it once a tournament or workshop is chosen)
     if (swpa_event_emergency($cfg)) {
-        $out .= '<fieldset class="swpa-emergency"><legend>' . $t('Notfallkontakt', 'Emergency contact') . '</legend>'
+        $out .= '<fieldset class="swpa-emergency"><legend>' . $t('Notfallkontakt', 'Emergency contact') . (swpa_emergency_optional($cfg) ? ' <small>(' . $t('optional', 'optional') . ')</small>' : '') . '</legend>'
             . '<p class="swpa-hint">' . $t('Wen sollen wir anrufen, wenn dir etwas passiert? Wir nutzen die Angaben nur im Notfall. Bitte sag der Person Bescheid.',
                                          'Whom should we call if something happens to you? We only use this in an emergency. Please let the person know.') . '</p><div class="swpa-grid">'
-            . $f('ec_name', $t('Name des Notfallkontakts', 'Name of emergency contact'), 'text', true, 'maxlength="120" autocomplete="off"')
-            . $f('ec_phone', $t('Telefon des Notfallkontakts', 'Phone of emergency contact'), 'tel', true, 'maxlength="40" autocomplete="off"', $t('Am besten mit Ländervorwahl, z.B. +49 …', 'Preferably with country code, e.g. +49 …'))
+            . $f('ec_name', $t('Name des Notfallkontakts', 'Name of emergency contact'), 'text', !swpa_emergency_optional($cfg), 'maxlength="120" autocomplete="off"')
+            . $f('ec_phone', $t('Telefon des Notfallkontakts', 'Phone of emergency contact'), 'tel', !swpa_emergency_optional($cfg), 'maxlength="40" autocomplete="off"', $t('Am besten mit Ländervorwahl, z.B. +49 …', 'Preferably with country code, e.g. +49 …'))
             . '</div></fieldset>';
     }
 
@@ -330,6 +334,7 @@ function swpa_form_shirts_tds(array $cfg, array $s, string $lang, string $name):
     $out .= '<p class="swpa-hint">' . esc_html(swpa_money((float) $s['price'], $lang) . ' ' . swpa_t($lang, 'pro Shirt', 'per shirt'))
         . '. ' . $t('Unisex, Farbe Navy, Größen XS–2XL. Fechterpaar und Spruch wählst du unten für jedes Shirt.', 'Unisex, navy, sizes XS–2XL. You choose the fencers and the slogan for each shirt below.')
         . ($until ? ' ' . esc_html(swpa_t($lang, 'Bestellbar bis ' . wp_date('d.m.Y', $until) . '.', 'Can be ordered until ' . wp_date('j F Y', $until) . '.')) : '') . '</p>'
+        . swpa_tds_facts_html($s, $lang)
         . '<div class="swpa-shirt-rows"></div>'
         . '<button type="button" class="swpa-shirt-add">+ ' . esc_html(swpa_t($lang, 'Shirt hinzufügen', 'Add shirt')) . '</button>'
         . '<template class="swpa-shirt-tpl"><div class="swpa-shirt-row swpa-shirt-row-tds">'
@@ -343,6 +348,31 @@ function swpa_form_shirts_tds(array $cfg, array $s, string $lang, string $name):
         . '<div class="swpa-tds-mount"></div>'
         . '</div></template></fieldset>';
     return $out;
+}
+
+/** Material text and size table of the TdS shirt (event overrides, otherwise manufacturer defaults of the Bella+Canvas 3001). */
+function swpa_tds_facts_html(array $s, string $lang): string {
+    $mat = trim(swpa_t($lang, $s['material_de'] ?? '', ($s['material_en'] ?? '') ?: ($s['material_de'] ?? '')));
+    if ($mat === '') {
+        $mat = swpa_t($lang, 'Unisex-T-Shirt Bella+Canvas 3001, 100 % Airlume-Baumwolle (ringgesponnen, gekämmt), ca. 142 g/m², weicher Griff, Farbe Navy.',
+                             'Unisex T-shirt Bella+Canvas 3001, 100% Airlume cotton (combed ring-spun), approx. 142 g/m², soft feel, colour navy.');
+    }
+    $tab = trim(swpa_t($lang, $s['sizes_de'] ?? '', ($s['sizes_en'] ?? '') ?: ($s['sizes_de'] ?? '')));
+    if ($tab === '') {
+        $tab = swpa_t($lang, 'Größe | Brustbreite (cm) | Länge (cm)', 'Size | Chest width (cm) | Length (cm)')
+            . "\nXS | 42 | 68,5\nS | 45,5 | 71\nM | 51 | 73,5\nL | 56 | 76\nXL | 61 | 79\n2XL | 66 | 81,5";
+    }
+    $rows = array_map(fn($l) => array_map('trim', explode('|', $l)), array_filter(array_map('trim', preg_split('/\R/', $tab))));
+    $h = '<div class="swpa-shirt-facts"><p class="swpa-hint"><strong>' . esc_html(swpa_t($lang, 'Material', 'Material')) . ':</strong> ' . esc_html($mat) . '</p>'
+        . '<details><summary>' . esc_html(swpa_t($lang, 'Größentabelle', 'Size chart')) . '</summary><table class="swpa-sizetab"><thead><tr>';
+    foreach (array_shift($rows) ?: [] as $c) {
+        $h .= '<th>' . esc_html($c) . '</th>';
+    }
+    $h .= '</tr></thead><tbody>';
+    foreach ($rows as $r) {
+        $h .= '<tr>' . implode('', array_map(fn($c) => '<td>' . esc_html($c) . '</td>', $r)) . '</tr>';
+    }
+    return $h . '</tbody></table><p class="swpa-hint">' . esc_html(swpa_t($lang, 'Maße flach gemessen, Toleranz ca. ±2 cm.', 'Measured flat, tolerance approx. ±2 cm.')) . '</p></details></div>';
 }
 
 function swpa_rest_register(WP_REST_Request $req) {

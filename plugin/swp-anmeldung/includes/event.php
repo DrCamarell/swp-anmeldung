@@ -102,7 +102,8 @@ function swpa_event_template(): array {
              'de' => 'Ich stimme zu, dass meine Daten für die Veranstaltungsplanung verwendet werden und ich per E-Mail über Updates informiert werde (kein Spam, versprochen).',
              'en' => 'I agree that my data is used for planning the event and that I am contacted by e-mail about updates (no spam, we promise).'],
         ],
-        'emergency' => true,   // ask for an emergency contact (required with tournament/workshop)
+        'emergency' => true,   // ask for an emergency contact (with tournament/workshop)
+        'emergency_optional' => true,   // the emergency contact may be left empty (if filled in, name and a valid phone number are needed)
         'shirt'    => ['module' => 'tds'] + swpa_shirt_defaults(),
         'payments' => ['transfer', 'cash'],
         'cash_rule' => 'noshirt',   // free | noshirt (cash not with a shirt) | code (cash only with a code)
@@ -195,6 +196,8 @@ function swpa_shirt_defaults(): array {
         'module' => '',          // '' = generic shirt (cut, size, free text); 'tds' = TdS shirt (unisex navy, fencers, slogan, name – assets/tds-shirt)
         'de' => 'Event-Shirt', 'en' => 'Event shirt',
         'info_de' => '', 'info_en' => '',
+        'sizes_de' => '', 'sizes_en' => '',        // size table (plain text, one size per line); empty = default for Bella+Canvas 3001
+        'material_de' => '', 'material_en' => '',  // material description; empty = default
         'price' => 0.0,          // per shirt
         'name_price' => 0.0,     // surcharge for a name/text on the back (0 = free)
         'name_max' => 15,        // max. characters of the text
@@ -322,6 +325,10 @@ function swpa_event_purge_due_ts(array $cfg): int {
 }
 
 /** Does the event ask for an emergency contact? On for events saved before 0.2.2. */
+function swpa_emergency_optional(array $cfg): bool {
+    return (bool) ($cfg['emergency_optional'] ?? true);
+}
+
 function swpa_event_emergency(array $cfg): bool {
     return (bool) ($cfg['emergency'] ?? true);
 }
@@ -399,6 +406,7 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'force_open' => !empty($raw['active']) && !empty($raw['force_open']),
         'test'     => !empty($raw['active']) && !empty($raw['test']),
         'emergency' => !empty($raw['emergency']),
+        'emergency_optional' => !empty($raw['emergency_optional']),
         'info_de'  => $area($raw['info_de'] ?? ''), 'info_en' => $area($raw['info_en'] ?? ''),
         'pay_days' => max(0, min(90, (int) ($raw['pay_days'] ?? 14))),
         'privacy_url' => esc_url_raw(wp_unslash((string) ($raw['privacy_url'] ?? ''))),
@@ -498,6 +506,7 @@ function swpa_event_sanitize(array $raw, array $old): array {
 }
 
 function swpa_shirt_sanitize(array $raw, array $cuts, array $old): array {
+    $area = fn($v) => sanitize_textarea_field(wp_unslash((string) $v));
     $txt = fn($v) => sanitize_text_field(wp_unslash((string) $v));
     $num = fn($v) => round(max(0, (float) str_replace(',', '.', (string) $v)), 2);
     $color = sanitize_hex_color((string) ($raw['text_color'] ?? '')) ?: '#ffffff';
@@ -506,6 +515,8 @@ function swpa_shirt_sanitize(array $raw, array $cuts, array $old): array {
         'module' => ($raw['module'] ?? '') === 'tds' ? 'tds' : '',
         'de' => $txt($raw['de'] ?? '') ?: 'Event-Shirt', 'en' => $txt($raw['en'] ?? ''),
         'info_de' => wp_kses_post(wp_unslash((string) ($raw['info_de'] ?? ''))), 'info_en' => wp_kses_post(wp_unslash((string) ($raw['info_en'] ?? ''))),
+        'sizes_de' => $area($raw['sizes_de'] ?? ''), 'sizes_en' => $area($raw['sizes_en'] ?? ''),
+        'material_de' => $area($raw['material_de'] ?? ''), 'material_en' => $area($raw['material_en'] ?? ''),
         'price' => $num($raw['price'] ?? 0), 'name_price' => $num($raw['name_price'] ?? 0),
         'name_max' => max(1, min(40, (int) ($raw['name_max'] ?? 15))),
         'max' => max(1, min(20, (int) ($raw['max'] ?? 5))),

@@ -243,6 +243,16 @@
           }
         }
       });
+      if (ecBox && !ecBox.hidden) {   // optional emergency contact: if anything is entered, name and phone are both needed
+        var en = form.querySelector('[name="ec_name"]'), ep = form.querySelector('[name="ec_phone"]');
+        if (en && ep && !en.required && (en.value.trim() !== '' || ep.value.trim() !== '')) {
+          if (en.value.trim() === '' || ep.value.replace(/\D/g, '').length < 5) {
+            errs.push(T('Notfallkontakt: bitte Name und gültige Telefonnummer angeben – oder beides leer lassen.', 'Emergency contact: please enter name and a valid phone number – or leave both empty.'));
+            if (boxOf(en)) boxOf(en).classList.add('swpa-invalid');
+            if (boxOf(ep)) boxOf(ep).classList.add('swpa-invalid');
+          }
+        }
+      }
       shirts.errors().forEach(function (m) { errs.push(m); });
       var main = items.some(function (cb) {
         return cb.checked && ['tournament', 'workshop', 'other'].indexOf(cb.dataset.group) >= 0;

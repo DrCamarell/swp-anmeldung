@@ -499,8 +499,8 @@ function swpa_admin_event_form(array $cfg): void {
         . '<div class="swpa-two"><label>Bezeichnung Deutsch<input type="text" name="cfg[rank_de]" value="' . esc_attr($cfg['rank_de'] ?? '') . '"></label><label>Englisch<input type="text" name="cfg[rank_en]" value="' . esc_attr($cfg['rank_en'] ?? '') . '"></label></div>'
         . '<div class="swpa-two"><label>Hinweistext im Formular Deutsch<textarea name="cfg[rank_help_de]" rows="3">' . esc_textarea($cfg['rank_help_de'] ?? '') . '</textarea></label>'
         . '<label>Englisch<textarea name="cfg[rank_help_en]" rows="3">' . esc_textarea($cfg['rank_help_en'] ?? '') . '</textarea></label></div></td></tr>'
-        . '<tr><th>Notfallkontakt</th><td><label>' . $chk('cfg[emergency]', swpa_event_emergency($cfg)) . ' Name und Telefonnummer abfragen</label>'
-        . '<p class="description">Pflicht, sobald ein Turnier oder Workshop gewählt ist; Besucher/innen werden nicht gefragt. Steht im Ticket und im CSV-Export, nicht in den E-Mails.</p></td></tr>'
+        . '<tr><th>Notfallkontakt</th><td><label>' . $chk('cfg[emergency]', swpa_event_emergency($cfg)) . ' Name und Telefonnummer abfragen</label> &nbsp; <label>' . $chk('cfg[emergency_optional]', swpa_emergency_optional($cfg)) . ' freiwillig (darf leer bleiben)</label>'
+        . '<p class="description">Wird abgefragt, sobald ein Turnier oder Workshop gewählt ist (Pflicht, wenn „freiwillig“ aus ist; sonst müssen bei einer Eingabe Name und Telefon beide stimmen); Besucher/innen werden nicht gefragt. Steht im Ticket und im CSV-Export, nicht in den E-Mails.</p></td></tr>'
         . '<tr><th>Zahlungsarten</th><td>';
     foreach (SWPA_PAYMENTS as $k => [$de]) {
         echo '<label style="margin-right:1.5em"><input type="checkbox" name="cfg[payments][]" value="' . esc_attr($k) . '"' . checked(in_array($k, $cfg['payments'], true), true, false) . '> ' . esc_html($de) . '</label>';
@@ -707,6 +707,12 @@ function swpa_admin_event_shirt_section(array $cfg, callable $in, callable $hid,
         . '<tr><th>Infotext DE / EN</th><td><div class="swpa-two"><label>Deutsch<textarea name="cfg[shirt][info_de]" rows="3">' . esc_textarea($s['info_de']) . '</textarea></label>'
         . '<label>Englisch<textarea name="cfg[shirt][info_en]" rows="3">' . esc_textarea($s['info_en']) . '</textarea></label></div>'
         . '<p class="description">z.B. Material, Farbe, Größentabelle, Lieferung beim Event.</p></td></tr>'
+        . '<tr><th>Größentabelle DE / EN</th><td><div class="swpa-two"><label>Deutsch<textarea name="cfg[shirt][sizes_de]" rows="4" placeholder="leer = Standardtabelle Bella+Canvas 3001">' . esc_textarea($s['sizes_de']) . '</textarea></label>'
+        . '<label>Englisch<textarea name="cfg[shirt][sizes_en]" rows="4">' . esc_textarea($s['sizes_en']) . '</textarea></label></div>'
+        . '<p class="description">Nur beim TdS-Eventshirt. Eine Größe je Zeile, Spalten mit | trennen, z. B. „M | 51 | 73,5“. Erste Zeile = Kopfzeile. Leer = Standardtabelle (Herstellerangaben, bitte prüfen).</p></td></tr>'
+        . '<tr><th>Material DE / EN</th><td><div class="swpa-two"><label>Deutsch<textarea name="cfg[shirt][material_de]" rows="3">' . esc_textarea($s['material_de']) . '</textarea></label>'
+        . '<label>Englisch<textarea name="cfg[shirt][material_en]" rows="3">' . esc_textarea($s['material_en']) . '</textarea></label></div>'
+        . '<p class="description">Nur beim TdS-Eventshirt. Leer = Standardtext (bitte prüfen).</p></td></tr>'
         . '<tr><th>Mockups</th><td><div class="swpa-two">' . $media('img_front', 'Bild vorne') . $media('img_back', 'Bild hinten') . '</div>'
         . '<p class="description">Auf dem Bild hinten erscheint beim Tippen der Text als Vorschau. Position = Mitte des Textes in % der Bildbreite/-höhe, Größe in % der Bildbreite.</p>'
         . 'Text: links <input type="text" class="small-text" name="cfg[shirt][text_x]" value="' . $n('text_x') . '"> % · oben <input type="text" class="small-text" name="cfg[shirt][text_y]" value="' . $n('text_y') . '"> % · '

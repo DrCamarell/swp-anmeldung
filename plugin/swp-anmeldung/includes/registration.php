@@ -125,7 +125,8 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
                              'A loaner weapon is only available together with a tournament on the same day.');
         }
     }
-    if ($active && swpa_event_emergency($cfg)) {
+    $ecAsk = !swpa_emergency_optional($cfg) || $d['ec_name'] !== '' || $d['ec_phone'] !== '';   // optional: only check when something was entered
+    if ($active && swpa_event_emergency($cfg) && $ecAsk) {
         if ($d['ec_name'] === '') {
             $e['ec_name'] = $t('Notfallkontakt: Name fehlt.', 'Emergency contact: name is missing.');
         }
