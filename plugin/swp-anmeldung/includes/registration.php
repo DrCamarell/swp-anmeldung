@@ -25,7 +25,21 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
         $row = (array) $row;
         $size = mb_substr(trim(sanitize_text_field((string) ($row['size'] ?? ''))), 0, 10);
         $name = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]/u', '', sanitize_text_field((string) ($row['name'] ?? '')))), 0, (int) $sc['name_max']);
-        if ($size === '' && $name === '') {
+        if ($size === '' && $name === '' && ($sc['module'] !== 'tds' || (empty($row['fechter']) && empty($row['spruch'])))) {
+            continue;   // empty row of the backend form
+        }
+        if ($sc['module'] === 'tds') {
+            // TdS shirt: unisex, size, fencers, slogan, name (name only with slogan 3)
+            if ($size === '' || !in_array($size, SWPA_TDS_SIZES, true)) {
+                $e['shirts'] = $t('Bitte für jedes Shirt die Größe wählen.', 'Please choose the size for every shirt.');
+                continue;
+            }
+            [$v, $err] = swpa_tds_check($row, $lang);
+            if ($err !== '') {
+                $e['shirts'] = $err;
+                continue;
+            }
+            $d['shirts'][] = ['cut' => 'unisex', 'size' => $size, 'fechter' => $v['fechter'], 'spruch' => $v['spruch'], 'name' => $v['name']];
             continue;
         }
         $cut = swpa_shirt_cut($cfg, (string) ($row['cut'] ?? ''));

@@ -103,7 +103,7 @@ function swpa_event_template(): array {
              'en' => 'I agree that my data is used for planning the event and that I am contacted by e-mail about updates (no spam, we promise).'],
         ],
         'emergency' => true,   // ask for an emergency contact (required with tournament/workshop)
-        'shirt'    => swpa_shirt_defaults(),
+        'shirt'    => ['module' => 'tds'] + swpa_shirt_defaults(),
         'payments' => ['transfer', 'cash'],
         'cash_rule' => 'noshirt',   // free | noshirt (cash not with a shirt) | code (cash only with a code)
         'cash_codes' => [],
@@ -191,6 +191,7 @@ function swpa_event_list(): array {
 function swpa_shirt_defaults(): array {
     return [
         'on' => false,
+        'module' => '',          // '' = generic shirt (cut, size, free text); 'tds' = TdS shirt (unisex navy, fencers, slogan, name – assets/tds-shirt)
         'de' => 'Event-Shirt', 'en' => 'Event shirt',
         'info_de' => '', 'info_en' => '',
         'price' => 0.0,          // per shirt
@@ -211,6 +212,16 @@ function swpa_shirt_defaults(): array {
 /** Shirt settings of an event, completed with the defaults (events saved before the shirt existed). */
 function swpa_shirt_cfg(array $cfg): array {
     $s = array_replace(swpa_shirt_defaults(), (array) ($cfg['shirt'] ?? []));
+    if (!array_key_exists('module', (array) ($cfg['shirt'] ?? []))) {
+        $s['module'] = 'tds';   // events saved before the module existed (shirt was never offered there): TdS shirt
+    }
+    $s['module'] = $s['module'] === 'tds' ? 'tds' : '';
+    if ($s['module'] === 'tds') {
+        // unisex only, sizes fixed by the module; the name is part of the slogan (no surcharge)
+        $s['cuts'] = [['key' => 'unisex', 'de' => 'Unisex', 'en' => 'Unisex', 'sizes' => SWPA_TDS_SIZES]];
+        $s['name_price'] = 0.0;
+        $s['name_max'] = SWPA_TDS_NAME_MAX;
+    }
     $s['cuts'] = array_values(array_filter((array) $s['cuts'], fn($c) => !empty($c['key']) && !empty($c['sizes'])));
     return $s;
 }
@@ -246,12 +257,18 @@ function swpa_shirt_cut(array $cfg, string $key): ?array {
 /** Price of one shirt (with surcharge if it has a text). */
 function swpa_shirt_price(array $cfg, array $shirt): float {
     $s = swpa_shirt_cfg($cfg);
+    if ($s['module'] === 'tds') {
+        return round((float) $s['price'], 2);
+    }
     return round((float) $s['price'] + (trim((string) ($shirt['name'] ?? '')) !== '' ? (float) $s['name_price'] : 0), 2);
 }
 
 /** Label of one shirt for invoice, mails and lists, e.g. "Event-Shirt Unisex, Gr. M, Name: „Erika“". */
 function swpa_shirt_label(array $cfg, array $shirt, string $lang): string {
     $s = swpa_shirt_cfg($cfg);
+    if ($s['module'] === 'tds') {
+        return swpa_t($lang, $s['de'], $s['en'] !== '' ? $s['en'] : $s['de']) . ' Navy, ' . swpa_t($lang, 'Gr. ', 'size ') . ($shirt['size'] ?? '') . ', ' . swpa_tds_describe($shirt, $lang);
+    }
     $cut = swpa_shirt_cut($cfg, (string) ($shirt['cut'] ?? ''));
     $l = swpa_t($lang, $s['de'], $s['en'] !== '' ? $s['en'] : $s['de'])
         . ($cut ? ' ' . swpa_t($lang, $cut['de'], $cut['en'] !== '' ? $cut['en'] : $cut['de']) : '')
@@ -484,6 +501,7 @@ function swpa_shirt_sanitize(array $raw, array $cuts, array $old): array {
     $color = sanitize_hex_color((string) ($raw['text_color'] ?? '')) ?: '#ffffff';
     $s = [
         'on' => !empty($raw['on']),
+        'module' => ($raw['module'] ?? '') === 'tds' ? 'tds' : '',
         'de' => $txt($raw['de'] ?? '') ?: 'Event-Shirt', 'en' => $txt($raw['en'] ?? ''),
         'info_de' => wp_kses_post(wp_unslash((string) ($raw['info_de'] ?? ''))), 'info_en' => wp_kses_post(wp_unslash((string) ($raw['info_en'] ?? ''))),
         'price' => $num($raw['price'] ?? 0), 'name_price' => $num($raw['name_price'] ?? 0),

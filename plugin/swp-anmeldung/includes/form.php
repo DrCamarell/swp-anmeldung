@@ -266,6 +266,9 @@ function swpa_form_shirts(array $cfg, string $lang): string {
     $s = swpa_shirt_cfg($cfg);
     $t = fn($de, $en) => esc_html(swpa_t($lang, $de, $en));
     $name = swpa_t($lang, $s['de'], $s['en'] !== '' ? $s['en'] : $s['de']);
+    if ($s['module'] === 'tds') {
+        return swpa_form_shirts_tds($cfg, $s, $lang, $name);
+    }
     $cuts = array_map(fn($c) => ['key' => $c['key'], 'label' => swpa_t($lang, $c['de'], $c['en'] !== '' ? $c['en'] : $c['de']), 'sizes' => $c['sizes']], $s['cuts']);
     $until = swpa_shirt_until_ts($cfg);
     $out = '<fieldset class="swpa-shirts" data-cuts="' . esc_attr(wp_json_encode($cuts)) . '" data-price="' . esc_attr((string) $s['price'])
@@ -302,6 +305,38 @@ function swpa_form_shirts(array $cfg, string $lang): string {
         . '<label class="swpa-field"><span>' . $t('Text hinten (optional)', 'Text on the back (optional)') . '</span><input type="text" data-f="name" maxlength="' . (int) $s['name_max'] . '" autocomplete="off"></label>'
         . '<span class="swpa-shirt-price"></span>'
         . '<button type="button" class="swpa-shirt-del" title="' . $t('Entfernen', 'Remove') . '" aria-label="' . $t('Entfernen', 'Remove') . '">✕</button>'
+        . '</div></template></fieldset>';
+    return $out;
+}
+
+/** TdS shirt section: per shirt a size and the module (mockup, fencers, slogan, name) from assets/tds-shirt. */
+function swpa_form_shirts_tds(array $cfg, array $s, string $lang, string $name): string {
+    $base = SWPA_URL . 'assets/tds-shirt/';
+    wp_enqueue_style('swpa-tds-shirt', $base . 'tds-shirt.css', [], SWPA_VERSION);
+    wp_enqueue_script('swpa-tds-meta', $base . 'assets/meta.js', [], SWPA_VERSION, true);
+    wp_enqueue_script('swpa-tds-shirt', $base . 'tds-shirt.js', ['swpa-tds-meta'], SWPA_VERSION, true);
+    $t = fn($de, $en) => esc_html(swpa_t($lang, $de, $en));
+    $until = swpa_shirt_until_ts($cfg);
+    $out = '<fieldset class="swpa-shirts swpa-shirts-tds" data-tds="1" data-tds-base="' . esc_url($base) . '" data-price="' . esc_attr((string) $s['price']) . '" data-name-price="0" data-max="' . (int) $s['max'] . '">'
+        . '<legend>' . esc_html($name) . ' <small>(' . $t('optional', 'optional') . ')</small></legend>';
+    $info = swpa_t($lang, $s['info_de'], $s['info_en']);
+    if ($info !== '') {
+        $out .= '<div class="swpa-info">' . wp_kses_post(wpautop($info)) . '</div>';
+    }
+    $out .= '<p class="swpa-hint">' . esc_html(swpa_money((float) $s['price'], $lang) . ' ' . swpa_t($lang, 'pro Shirt', 'per shirt'))
+        . '. ' . $t('Unisex, Farbe Navy, Größen XS–2XL. Fechterpaar und Spruch wählst du unten für jedes Shirt.', 'Unisex, navy, sizes XS–2XL. You choose the fencers and the slogan for each shirt below.')
+        . ($until ? ' ' . esc_html(swpa_t($lang, 'Bestellbar bis ' . wp_date('d.m.Y', $until) . '.', 'Can be ordered until ' . wp_date('j F Y', $until) . '.')) : '') . '</p>'
+        . '<div class="swpa-shirt-rows"></div>'
+        . '<button type="button" class="swpa-shirt-add">+ ' . esc_html(swpa_t($lang, 'Shirt hinzufügen', 'Add shirt')) . '</button>'
+        . '<template class="swpa-shirt-tpl"><div class="swpa-shirt-row swpa-shirt-row-tds">'
+        . '<div class="swpa-shirt-head"><label class="swpa-field"><span>' . $t('Größe', 'Size') . ' *</span><select data-f="size" required><option value="">–</option>';
+    foreach (SWPA_TDS_SIZES as $z) {
+        $out .= '<option value="' . esc_attr($z) . '">' . esc_html($z) . '</option>';
+    }
+    $out .= '</select></label><input type="hidden" data-f="cut" value="unisex"><input type="hidden" data-f="fechter" value="1"><input type="hidden" data-f="spruch" value="3"><input type="hidden" data-f="name" value="">'
+        . '<span class="swpa-shirt-price"></span>'
+        . '<button type="button" class="swpa-shirt-del" title="' . $t('Entfernen', 'Remove') . '" aria-label="' . $t('Entfernen', 'Remove') . '">✕</button></div>'
+        . '<div class="swpa-tds-mount"></div>'
         . '</div></template></fieldset>';
     return $out;
 }

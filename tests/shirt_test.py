@@ -71,7 +71,7 @@ def main():
     ok("deadline = last day minus 14 days", cfg["until"] == cfg["want"], cfg)
     ok("shirt order open", cfg["open"] is True)
     old = php_json("$c = swpa_event_template(); unset($c['shirt']); echo json_encode(swpa_shirt_cfg($c));")
-    ok("events without shirt settings: shirt off", old["on"] is False and len(old["cuts"]) == 2)
+    ok("events without shirt settings: shirt off, TdS shirt type", old["on"] is False and old["module"] == "tds" and len(old["cuts"]) == 1)
 
     # validation and prices
     two = [{"cut": "unisex", "size": "M", "name": "Erika"}, {"cut": "fitted", "size": "S", "name": ""}]
