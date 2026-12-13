@@ -178,6 +178,12 @@ fieldset > .swpa-field.swpa-wide { margin-top: 1em; }
 .swpa-shirt-row-tds .swpa-shirt-head .swpa-field { max-width: 9em; }
 .swpa-shirt-row-tds .swpa-shirt-price { margin-left: auto; font-weight: 600; }
 .swpa-shirt-row-tds .tdss { margin: 0 auto; }
+/* TdS configurator: preview before "Add shirt" */
+.swpa-tds-title { margin: .8em 0 .4em; font-size: 1.1em; font-weight: 700; }
+.swpa-tds-preview { padding: .8em; border: 1px dashed rgba(127,127,127,.55); border-radius: 8px; margin-bottom: .8em; }
+.swpa-tds-preview[hidden] { display: none; }
+.swpa-tds-preview > .swpa-hint { margin: 0 0 .6em; }
+.swpa-tds-preview .tdss { margin: 0 auto; }
 
 .swpa-wait { margin: 1em 0; padding: .9em 1em; border: 2px solid var(--swpa-accent); border-radius: 8px; background: var(--swpa-light); }
 .swpa-wait[hidden] { display: none; }

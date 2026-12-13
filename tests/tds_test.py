@@ -75,9 +75,18 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(); pg = b.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.goto(r["url"])
+    pg.wait_for_selector(".swpa-tds-preview .tdss-mock")
+    ok("configurator heading shown", pg.inner_text(".swpa-tds-title") == "Shirt-Konfigurator", pg.inner_text(".swpa-tds-title"))
+    ok("preview visible before adding a shirt", pg.is_visible(".swpa-tds-preview .tdss-mock") and pg.locator(".swpa-shirt-row").count() == 0)
+    pg.locator(".swpa-tds-preview .tdss-opt").nth(1).click()        # preview: fencers 2
+    pg.locator('.swpa-tds-preview input[name$="s"][value="1"]').check(force=True)   # preview: slogan 1
+    t_pre = pg.inner_text("[data-total]")
     pg.click(".swpa-shirt-add")
     pg.wait_for_selector(".swpa-shirt-row .tdss-mock")
     ok("module mounted in the shirt row (mockup canvas)", pg.locator(".swpa-shirt-row .tdss-mock").count() == 1)
+    h = pg.eval_on_selector_all('.swpa-shirt-row input[type=hidden][data-f]', "els => Object.fromEntries(els.map(e => [e.dataset.f, e.value]))")
+    ok("row takes over the preview choice", h.get("fechter") == "2" and h.get("spruch") == "1", h)
+    ok("preview hidden while a shirt row exists", not pg.is_visible(".swpa-tds-preview"))
     ok("size select has XS..2XL", pg.locator('.swpa-shirt-row [data-f="size"] option').all_inner_texts() == ["–", "XS", "S", "M", "L", "XL", "2XL"])
     num = lambda s: float(s.replace("€", "").replace(".", "").replace(",", ".").split()[0])
     t0 = num(pg.inner_text("[data-total]"))
@@ -96,6 +105,8 @@ with sync_playwright() as pw:
     ok("illegal name stops the submit with the module's message", "Shirt:" in pg.inner_text(".swpa-errors"), pg.inner_text(".swpa-errors"))
     pg.click(".swpa-shirt-del")
     ok("row removed", pg.locator(".swpa-shirt-row").count() == 0)
+    ok("preview back after removing the last row", pg.is_visible(".swpa-tds-preview .tdss-mock"))
+    ok("preview alone adds nothing to the total", pg.inner_text("[data-total]") == t_pre, (t_pre, pg.inner_text("[data-total]")))
     ok("no JS errors", not errs, errs)
     b.close()
     # backend

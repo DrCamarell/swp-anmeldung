@@ -335,6 +335,10 @@ function swpa_form_shirts_tds(array $cfg, array $s, string $lang, string $name):
         . '. ' . $t('Unisex, Farbe Navy, Größen XS–2XL. Fechterpaar und Spruch wählst du unten für jedes Shirt.', 'Unisex, navy, sizes XS–2XL. You choose the fencers and the slogan for each shirt below.')
         . ($until ? ' ' . esc_html(swpa_t($lang, 'Bestellbar bis ' . wp_date('d.m.Y', $until) . '.', 'Can be ordered until ' . wp_date('j F Y', $until) . '.')) : '') . '</p>'
         . swpa_tds_facts_html($s, $lang)
+        . '<div class="swpa-tds-title">' . $t('Shirt-Konfigurator', 'Shirt configurator') . '</div>'
+        . '<div class="swpa-tds-preview"><p class="swpa-hint">' . $t('Probier Motiv und Spruch aus und sieh dir dein Shirt vorne und hinten an. Bestellt ist es erst, wenn du auf „Shirt hinzufügen“ klickst und eine Größe wählst.',
+            'Try the design and the slogan and look at your shirt from the front and the back. It is only ordered once you click “Add shirt” and choose a size.') . '</p>'
+        . '<div class="swpa-tds-premount"></div></div>'
         . '<div class="swpa-shirt-rows"></div>'
         . '<button type="button" class="swpa-shirt-add">+ ' . esc_html(swpa_t($lang, 'Shirt hinzufügen', 'Add shirt')) . '</button>'
         . '<template class="swpa-shirt-tpl"><div class="swpa-shirt-row swpa-shirt-row-tds">'

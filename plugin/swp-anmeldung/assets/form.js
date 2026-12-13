@@ -50,6 +50,7 @@
           row.querySelectorAll('[data-f]').forEach(function (el) { el.name = 'shirts[' + i + '][' + el.dataset.f + ']'; });
         });
         add.hidden = rows.children.length >= max;
+        if (pre) pre.hidden = rows.children.length > 0;
       }
       function rowPrice(row) { return price + (row.querySelector('[data-f="name"]').value.trim() ? namePrice : 0); }
       function preview(text) {
@@ -58,12 +59,20 @@
         print.classList.toggle('swpa-print-on', text !== '');
       }
       var tds = box.dataset.tds === '1';
+      /* TdS configurator preview: try the shirt before adding it; "Add shirt" takes over its choice. Hidden while rows exist. */
+      var pre = tds ? box.querySelector('.swpa-tds-preview') : null, preTds = null;
+      function mountPreview() {
+        if (preTds || !pre || !window.TdsShirt) return;
+        preTds = TdsShirt.mount(pre.querySelector('.swpa-tds-premount'), { base: box.dataset.tdsBase, lang: lang, value: { fechter: 1, spruch: 3, name: '' } });
+      }
+      if (pre) { mountPreview(); if (!preTds) window.addEventListener('load', mountPreview); }
       /* TdS shirt: the module (mockup, fencers, slogan, name) writes its choice into hidden fields of the row */
       function mountTds(row) {
         if (!window.TdsShirt) return;
         var f = function (n) { return row.querySelector('[data-f="' + n + '"]'); };
+        var start = preTds ? preTds.get() : { fechter: 1, spruch: 3, name: '' };
         row._tds = TdsShirt.mount(row.querySelector('.swpa-tds-mount'), {
-          base: box.dataset.tdsBase, lang: lang, value: { fechter: 1, spruch: 3, name: '' },
+          base: box.dataset.tdsBase, lang: lang, value: { fechter: start.fechter, spruch: start.spruch, name: start.name },
           onChange: function (v) { f('fechter').value = v.fechter; f('spruch').value = v.spruch; f('name').value = v.name; }
         });
         var v = row._tds.get(); f('fechter').value = v.fechter; f('spruch').value = v.spruch; f('name').value = v.name;
