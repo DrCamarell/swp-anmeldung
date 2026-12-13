@@ -227,16 +227,18 @@ function swpa_reg_workshop_day_extra(array $cfg, array $items): bool {
 
 /**
  * Price parts: ticket (day ticket + tournament/workshop items), extras (buffet, rental, other), discount, total.
- * A discount code takes its percentage of the ticket (and of the extras if the code says so) plus its fixed amount, at most that base.
- * With a fixed price the ticket costs that price if a tournament is booked (otherwise nothing).
+ * A discount code takes its percentage of the ticket (and of the extras it covers: buffet, rental, other, shirts – chosen per code)
+ * plus its fixed amount, at most that base. With a fixed price the ticket costs that price if a tournament is booked (otherwise nothing).
  */
 function swpa_reg_price(array $cfg, array $items, ?array $disc = null, array $shirts = []): array {
     $ticket = swpa_reg_ticket($cfg, $items);
-    $shirtSum = 0.0;   // shirts are never discounted
+    $scope = swpa_code_extras($disc);
+    $shirtSum = 0.0;
     foreach ($shirts as $sh) {
         $shirtSum += swpa_shirt_price($cfg, (array) $sh);
     }
     $extras = 0.0;
+    $covered = in_array('shirts', $scope, true) ? $shirtSum : 0.0;   // extras (and shirts) the code also discounts
     foreach ($items as $k) {
         $it = swpa_item($cfg, $k);
         if (!$it) {
@@ -246,22 +248,23 @@ function swpa_reg_price(array $cfg, array $items, ?array $disc = null, array $sh
             $ticket += (float) $it['price'];
         } else {
             $extras += (float) $it['price'];
+            $covered += in_array($it['group'], $scope, true) ? (float) $it['price'] : 0;
         }
     }
     $discount = 0.0;
     if ($disc && ($disc['fixed'] ?? '') !== '') {
-        // fixed price: the ticket costs 'fixed' if a tournament is booked, otherwise nothing; extras only with "auch Extras" (pct/amount)
+        // fixed price: the ticket costs 'fixed' if a tournament is booked, otherwise nothing; extras only those the code covers (pct/amount)
         $tour = false;
         foreach ($items as $k) {
             $tour = $tour || (swpa_item($cfg, $k)['group'] ?? '') === 'tournament';
         }
         $discount = max(0, $ticket - ($tour ? (float) $disc['fixed'] : 0));
-        if (!empty($disc['extras'])) {
-            $discount += min($extras, $extras * (float) $disc['pct'] / 100 + (float) $disc['amount']);
+        if ($covered > 0) {
+            $discount += min($covered, $covered * (float) $disc['pct'] / 100 + (float) $disc['amount']);
         }
         $discount = round($discount, 2);
     } elseif ($disc) {
-        $base = $ticket + (!empty($disc['extras']) ? $extras : 0);
+        $base = $ticket + $covered;
         $discount = round(min($base, $base * (float) $disc['pct'] / 100 + (float) $disc['amount']), 2);
     }
     $rank = swpa_rank_fee($cfg, $items, $disc)[1];   // ranking fee is passed on: not discounted, only waived by codes that say so
@@ -443,7 +446,7 @@ function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
     }
     $disc = $reg['data']['discount'] ?? null;
     if ($disc) {
-        $off = swpa_reg_price($cfg, $items, $disc)['discount'];
+        $off = swpa_reg_price($cfg, $items, $disc, (array) ($reg['data']['shirts'] ?? []))['discount'];
         if ($off >= 0.01) {
             $out[] = ['label' => swpa_t($lang, 'Rabatt', 'Discount') . ' (' . ($disc['label'] !== '' ? $disc['label'] . ', ' : '') . $disc['code'] . ')', 'price' => -$off];
         }

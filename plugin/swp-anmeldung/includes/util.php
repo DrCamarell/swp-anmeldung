@@ -15,6 +15,26 @@ const SWPA_GROUPS = [
     'other'      => ['Sonstiges', 'Other'],
 ];
 
+/** What a discount code can cover besides the ticket (item groups + shirts), each switched on per code. */
+const SWPA_CODE_EXTRAS = [
+    'buffet' => 'Buffet/Essen',
+    'rental' => 'Leihwaffe',
+    'other'  => 'Sonstiges',
+    'shirts' => 'Shirts',
+];
+
+/**
+ * Extras a discount code covers. Older codes store a plain flag "auch Extras" (true = buffet, rental, other; never shirts).
+ * $disc: a code of the event or the discount stored with a registration (null = no code).
+ */
+function swpa_code_extras(?array $disc): array {
+    $x = $disc['extras'] ?? false;
+    if (is_array($x)) {
+        return array_values(array_intersect(array_keys(SWPA_CODE_EXTRAS), array_map('strval', $x)));
+    }
+    return !empty($x) ? ['buffet', 'rental', 'other'] : [];
+}
+
 const SWPA_PAYMENTS = [
     'transfer' => ['Überweisung (Rechnung per E-Mail)', 'Bank transfer (invoice by e-mail)'],
     'cash'     => ['Bar vor Ort', 'Cash on site'],

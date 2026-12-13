@@ -36,7 +36,7 @@ function swpa_event_template(): array {
         'workshop_pct' => 50,
         'workshop_price' => 30,   // workshop only (no tournament): fixed ticket price ('' = percentage of the day ticket)
         'workshop_combo' => 50,   // tournament on one day + workshop on a day without tournament: ticket price ('' = normal day prices)
-        // discount codes: code, label, percent and/or amount off, also on extras (buffet, rental), ticket type, max. uses (0 = unlimited)
+        // discount codes: code, label, percent and/or amount off, covered extras (buffet, rental, other, shirts), ticket type, max. uses (0 = unlimited)
         'codes'    => [],
         'items'    => [
             // Saturday: rapier, sidesword beginners (nylon swords provided), workshops
@@ -466,7 +466,7 @@ function swpa_event_sanitize(array $raw, array $old): array {
             'amount' => round(max(0, (float) str_replace(',', '.', (string) ($c['amount'] ?? 0))), 2),
             // fixed ticket price with tournament participation ('' = none): ticket costs this amount, without tournament nothing
             'fixed'  => trim((string) ($c['fixed'] ?? '')) === '' ? '' : round(max(0, (float) str_replace(',', '.', (string) $c['fixed'])), 2),
-            'extras' => !empty($c['extras']),
+            'extras' => swpa_code_extras(['extras' => $c['extras'] ?? false]),   // covered extras: buffet, rental, other, shirts
             'rank_waive' => !empty($c['rank_waive']),   // the code also waives the ranking fee
             'type'   => isset(SWPA_TYPES[$c['type'] ?? '']) ? $c['type'] : 'participant',
             'max'    => max(0, (int) ($c['max'] ?? 0)),

@@ -596,15 +596,25 @@ function swpa_admin_event_form(array $cfg): void {
         ['Rabatt %', fn($r, $p) => $num("{$p}[pct]", $r['pct'] ?? 0)],
         ['Rabatt €', fn($r, $p) => $num("{$p}[amount]", $r['amount'] ?? 0)],
         ['Festpreis bei Turnier €', fn($r, $p) => '<input type="text" inputmode="decimal" class="swpa-num" name="' . $p . '[fixed]" value="' . esc_attr(str_replace('.', ',', (string) ($r['fixed'] ?? ''))) . '" placeholder="–" title="leer = kein Festpreis">'],
-        ['auch Extras', fn($r, $p) => $chk("{$p}[extras]", $r['extras'] ?? false)],
+        ['Rabatt auch auf', function ($r, $p) {
+            $on = swpa_code_extras($r);
+            $h = '<span class="swpa-code-extras">';
+            foreach (SWPA_CODE_EXTRAS as $k => $l) {
+                $h .= '<label style="display:block;white-space:nowrap"><input type="checkbox" name="' . esc_attr($p) . '[extras][]" value="' . esc_attr($k) . '"'
+                    . checked(in_array($k, $on, true), true, false) . '> ' . esc_html($l) . '</label>';
+            }
+            return $h . '</span>';
+        }],
         ['erlässt Rangl.-Pauschale', fn($r, $p) => '<span title="Mit diesem Code entfällt die Ranglistenpauschale (z.B. Freitickets, Orga, Helfer)">' . $chk("{$p}[rank_waive]", $r['rank_waive'] ?? false) . '</span>'],
         ['Ticketart', $typeSel],
         ['max. Nutzungen', fn($r, $p) => '<input type="number" min="0" class="swpa-num" name="' . $p . '[max]" value="' . (int) ($r['max'] ?? 0) . '" title="0 = unbegrenzt">'],
-    ], $cfg['codes'] ?? [], ['key' => '', 'code' => '', 'label' => '', 'pct' => 0, 'amount' => 0, 'fixed' => '', 'extras' => false, 'rank_waive' => false, 'type' => 'participant', 'max' => 0],
-        'Wer im Formular einen Code eingibt, bekommt den Rabatt aufs Ticket (Tagesticket, Turniere, Workshops); mit „auch Extras“ auch auf Buffet und Leihwaffe. '
-        . 'Rabatt % und € lassen sich kombinieren; der Betrag wird nie negativ. 100 % = Ticket kostenlos. '
+    ], $cfg['codes'] ?? [], ['key' => '', 'code' => '', 'label' => '', 'pct' => 0, 'amount' => 0, 'fixed' => '', 'extras' => [], 'rank_waive' => false, 'type' => 'participant', 'max' => 0],
+        'Wer im Formular einen Code eingibt, bekommt den Rabatt aufs Ticket (Tagesticket, Turniere, Workshops); unter „Rabatt auch auf“ wählst du je Code, '
+        . 'was zusätzlich rabattiert wird: Buffet/Essen, Leihwaffe, Sonstiges, Shirts (z.B. Orga: Ticket und Essen frei, Shirt bezahlt). '
+        . 'Rabatt % und € lassen sich kombinieren; der Betrag wird nie negativ. 100 % = Ticket (und die angehakten Extras) kostenlos. '
         . '„Festpreis bei Turnier“: Das Ticket kostet mit Turnierteilnahme genau diesen Betrag (einmal, egal wie viele Tage), ohne Turnier nichts; '
-        . 'Rabatt %/€ gelten dann nur für die Extras, wenn „auch Extras“ angehakt ist. Die Ticketart ordnet die Anmeldung zu (z.B. Orga). '
+        . 'Rabatt %/€ gelten dann nur für die angehakten Extras. Die Ticketart ordnet die Anmeldung zu (z.B. Orga). '
+        . 'Ändern wirkt nur auf neue Anmeldungen; bestehende behalten den Rabatt, mit dem sie angemeldet wurden. '
         . 'Max. Nutzungen 0 = unbegrenzt; stornierte Anmeldungen zählen nicht. Codes werden ohne Leerzeichen in Großbuchstaben gespeichert. '
         . 'Das Formularfeld erscheint nur, wenn es mindestens einen Code gibt.',
         fn($r) => ($r['code'] ?? '') !== '' ? swpa_code_uses($id, $r['code']) : 0);
@@ -690,7 +700,7 @@ function swpa_admin_event_shirt_section(array $cfg, callable $in, callable $hid,
     };
     echo '<h2 id="swpa-shirt">Event-Shirt (optional)</h2><table class="form-table"><tbody>'
         . '<tr><th>Shirt anbieten</th><td><label>' . $chk('cfg[shirt][on]', $s['on']) . ' Im Formular Shirts zum Bestellen anbieten</label>'
-        . '<p class="description">Mehrere Shirts pro Anmeldung möglich, jedes mit Schnitt, Größe und optionalem Text hinten. Shirts werden nie rabattiert; auch Freitickets (Orga, Helfer) zahlen sie. '
+        . '<p class="description">Mehrere Shirts pro Anmeldung möglich, jedes mit Schnitt, Größe und optionalem Text hinten. Shirts werden nur rabattiert, wenn ein Rabattcode „Rabatt auch auf: Shirts“ hat; sonst zahlen auch Freitickets (Orga, Helfer) sie. '
         . 'Übersicht für die Sammelbestellung: Anmeldungen → Shirts.</p></td></tr>'
         . '<tr><th>Shirt-Art</th><td><select name="cfg[shirt][module]"><option value="tds"' . selected($s['module'], 'tds', false) . '>TdS-Eventshirt (Unisex Navy, Fechterpaar + Spruch + Name wählen)</option>'
         . '<option value="" ' . selected($s['module'], '', false) . '>Allgemein (Schnitt, Größe, freier Text hinten)</option></select>'
