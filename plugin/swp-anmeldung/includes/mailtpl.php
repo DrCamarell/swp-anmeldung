@@ -10,6 +10,20 @@ const SWPA_MAIL_TRIGGERS = [
     'cancelled' => 'wenn ein Ticket storniert wird',
 ];
 
+/** Placeholders with explanation (legend in the template editor). */
+const SWPA_MAIL_PLACEHOLDER_LEGEND = [
+    '{vorname}' => 'Vorname der Person',
+    '{nachname}' => 'Nachname',
+    '{event}' => 'Titel des Events (in der Sprache der Person)',
+    '{betrag}' => 'Gesamtbetrag des Tickets, z.B. 40,00 €',
+    '{positionen}' => 'Liste aller gebuchten Positionen mit Preisen, inkl. Summe',
+    '{rechnung}' => 'Rechnungsnummer',
+    '{verwendungszweck}' => 'Verwendungszweck für die Überweisung (Rechnungsnummer + Nachname)',
+    '{bankdaten}' => 'Kontoinhaber, IBAN, BIC, Bank (aus den Einstellungen)',
+    '{frist}' => 'Zahlungsfrist in Tagen (aus dem Event)',
+    '{signatur}' => 'Gruß/Unterschrift (aus den Einstellungen)',
+];
+
 function swpa_mail_tpl_builtin(): array {
     $d = SWPA_MAIL_DEFAULTS;
     return [
@@ -217,6 +231,7 @@ function swpa_admin_mailtpl_page(): void {
     echo '<label><span>Betreff (Deutsch #### Englisch)</span><input type="text" name="subject" value="' . esc_attr($t['subject']) . '" required></label>'
         . '<label><span>Text (Deutsch, dann eine Zeile ####, dann Englisch)</span><textarea name="body" rows="16" required>' . esc_textarea($t['body']) . '</textarea></label>'
         . '<label class="swpa-inline"><input type="checkbox" name="attach" value="1"' . checked($t['attach'], true, false) . '> Rechnung als PDF anhängen (wenn vorhanden)</label>'
+        . swpa_mail_placeholder_legend()
         . '<p><button class="button button-primary">Speichern</button> <button class="button" name="testmail" value="1">Speichern und Testmail an mich</button> ';
     if ($t['builtin']) {
         echo '<button class="button" name="reset" value="1" onclick="return confirm(\'Auf den Standardtext zurücksetzen?\')">Standard wiederherstellen</button>';
@@ -224,4 +239,18 @@ function swpa_admin_mailtpl_page(): void {
         echo '<button class="button" name="delete" value="1" onclick="return confirm(\'Vorlage löschen?\')">Löschen</button>';
     }
     echo '</p></form></div>';
+}
+
+/** Legend of the placeholders; a click inserts one at the cursor of the focused subject/text field. */
+function swpa_mail_placeholder_legend(): string {
+    $o = '<div class="swpa-legend" style="background:#fff;border:1px solid #c3c4c7;padding:.6em 1em;margin:.8em 0;max-width:900px"><strong>Platzhalter</strong> '
+        . '<span class="description">– anklicken fügt ihn an der Cursorposition in Betreff oder Text ein. Sie werden beim Senden durch die Daten der Person ersetzt. '
+        . 'Deutsch und Englisch trennt eine Zeile <code>####</code>; jede Person bekommt ihre Sprache.</span><table class="widefat striped" style="margin-top:.5em"><tbody>';
+    foreach (SWPA_MAIL_PLACEHOLDER_LEGEND as $k => $d) {
+        $o .= '<tr><td style="width:12em"><button type="button" class="button button-small swpa-ph" data-ph="' . esc_attr($k) . '"><code>' . esc_html($k) . '</code></button></td><td>' . esc_html($d) . '</td></tr>';
+    }
+    $o .= '<tr><td><button type="button" class="button button-small swpa-ph" data-ph="' . esc_attr("\n####\n") . '"><code>####</code></button></td><td>Trennzeile zwischen deutschem und englischem Text</td></tr>';
+    return $o . '</tbody></table></div><script>(function(){var last=null;document.querySelectorAll(\'form.swpa-mail input[name=subject],form.swpa-mail textarea[name=body]\').forEach(function(el){el.addEventListener(\'focus\',function(){last=el;});});'
+        . 'document.querySelectorAll(\'.swpa-ph\').forEach(function(b){b.addEventListener(\'click\',function(){var el=last||document.querySelector(\'textarea[name=body]\');if(!el)return;var s=el.selectionStart||0,e=el.selectionEnd||0,t=b.dataset.ph;'
+        . 'if(el.tagName===\'INPUT\'&&t.indexOf(\'\\n\')>=0)t=\' #### \';el.value=el.value.slice(0,s)+t+el.value.slice(e);el.focus();el.selectionStart=el.selectionEnd=s+t.length;});});})();</script>';
 }
