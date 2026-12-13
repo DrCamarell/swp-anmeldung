@@ -45,7 +45,7 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
     if ($code !== '') {
         $c = swpa_event_code($cfg, $code);
         if ($c) {
-            $d['discount'] = array_intersect_key($c, array_flip(['code', 'label', 'pct', 'amount', 'fixed', 'extras', 'type', 'max']));
+            $d['discount'] = array_intersect_key($c, array_flip(['code', 'label', 'pct', 'amount', 'fixed', 'extras', 'rank_waive', 'type', 'max']));
         } else {
             $e['code'] = $t('Der Rabattcode ist ungültig.', 'The discount code is not valid.');
         }
@@ -228,7 +228,7 @@ function swpa_reg_price(array $cfg, array $items, ?array $disc = null, array $sh
         $base = $ticket + (!empty($disc['extras']) ? $extras : 0);
         $discount = round(min($base, $base * (float) $disc['pct'] / 100 + (float) $disc['amount']), 2);
     }
-    $rank = swpa_rank_fee($cfg, $items)[1];   // ranking fee is passed on: never discounted
+    $rank = swpa_rank_fee($cfg, $items, $disc)[1];   // ranking fee is passed on: not discounted, only waived by codes that say so
     return ['ticket' => round($ticket, 2), 'extras' => round($extras, 2), 'discount' => $discount, 'shirts' => round($shirtSum, 2), 'ranking' => $rank,
             'total' => round($ticket + $extras - $discount + $shirtSum + $rank, 2)];
 }
@@ -388,7 +388,7 @@ function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
         $inTicket = $it['price'] <= 0 && in_array($it['group'], ['tournament', 'workshop'], true) && !empty($cfg['day_prices']);
         $out[] = ['label' => $label, 'price' => $inTicket ? null : (float) $it['price']];
     }
-    [$rn, $ramount] = swpa_rank_fee($cfg, $items);
+    [$rn, $ramount] = swpa_rank_fee($cfg, $items, $reg['data']['discount'] ?? null);
     if ($rn > 0) {
         $rl = swpa_t($lang, $cfg['rank_de'] ?? 'Ranglistenpauschale (DDHF)', ($cfg['rank_en'] ?? '') ?: 'Ranking fee (DDHF)');
         $out[] = ['label' => $rl . ($rn > 1 ? " × $rn" : ''), 'price' => $ramount];

@@ -25,9 +25,12 @@ $reg = ['lang' => 'de', 'data' => ['items' => [$dd[0], $dd[1]], 'shirts' => []],
 $lines = swpa_reg_lines($cfg, $reg);
 $h_de = swpa_item_help_html($cfg['items'][0], 'de'); $h_en = swpa_item_help_html($cfg['items'][0], 'en');
 $old = swpa_item_help_html(['help_de' => 'x', 'help_url' => 'https://example.org/alt'], 'en');
+$w = swpa_reg_price($cfg, [$dd[0]], ['pct' => 100, 'amount' => 0, 'extras' => true, 'rank_waive' => true, 'code' => 'X', 'label' => ''], []);
+$wl = swpa_reg_lines($cfg, ['lang' => 'de', 'data' => ['items' => [$dd[0]], 'shirts' => [], 'discount' => ['pct' => 100, 'amount' => 0, 'extras' => true, 'rank_waive' => true, 'code' => 'X', 'label' => '']], 'total' => 0, 'type' => 'participant', 'override' => '']);
+$sv = swpa_event_sanitize(['slug' => 'x', 'title_de' => 'x', 'codes' => [['code' => 'abc', 'rank_waive' => '1'], ['code' => 'def']]], []);
 $page = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'R', 'post_name' => 'rank-test-seite', 'post_content' => '[swp_anmeldung event="rank-test" lang="de"]']);
 $free = swpa_reg_compute_total($cfg, ['items' => [$dd[0]], 'shirts' => []], 'orga', '');
-echo json_encode(['dd' => $dd, 'non' => $non, 'base' => $base, 'two' => $two, 'nonp' => $nonp, 'once' => $once, 'disc' => $disc, 'lines' => $lines, 'h_de' => $h_de, 'h_en' => $h_en, 'old' => $old, 'url' => get_permalink($page), 'free' => $free]);""")
+echo json_encode(['dd' => $dd, 'non' => $non, 'base' => $base, 'two' => $two, 'nonp' => $nonp, 'once' => $once, 'disc' => $disc, 'lines' => $lines, 'h_de' => $h_de, 'h_en' => $h_en, 'old' => $old, 'url' => get_permalink($page), 'free' => $free, 'w' => $w, 'wl' => $wl, 'sv' => array_column($sv['codes'], 'rank_waive')]);""")
 ok("rank fee added for one DDHF tournament", r["base"]["ranking"] == 2.5 and r["base"]["total"] == r["base"]["ticket"] + r["base"]["extras"] + 2.5, r["base"])
 ok("rank fee per tournament (2x)", r["two"]["ranking"] == 5.0)
 ok("no fee for non-DDHF tournament", r["nonp"]["ranking"] == 0 and r["non"], r["nonp"])
@@ -35,6 +38,9 @@ ok("mode once: one fee for two tournaments", r["once"]["ranking"] == 2.5)
 ok("100 % discount does not discount the fee", r["disc"]["total"] == 2.5, r["disc"])
 ok("free ticket type still pays the fee", r["free"] == 2.5, r["free"])
 ok("invoice/mail line for the fee", any("Ranglistenpauschale" in l["label"] and l["price"] == 5.0 for l in r["lines"]), r["lines"])
+ok("code with rank_waive waives the fee", r["w"]["ranking"] == 0 and r["w"]["total"] == 0, r["w"])
+ok("no fee line when waived", not any("Rangliste" in l["label"] for l in r["wl"]), r["wl"])
+ok("rank_waive saved per code", r["sv"] == [True, False], r["sv"])
 ok("DE link used in DE", 'href="https://example.org/de"' in r["h_de"])
 ok("EN link used in EN", 'href="https://example.org/en"' in r["h_en"])
 ok("old single link works as German + fallback", 'href="https://example.org/alt"' in r["old"])

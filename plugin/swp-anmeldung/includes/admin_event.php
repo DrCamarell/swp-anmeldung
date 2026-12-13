@@ -492,7 +492,7 @@ function swpa_admin_event_form(array $cfg): void {
         . '<p class="description">Gilt, wenn jemand Workshops bucht, aber kein Turnier. 100 = kein Nachlass.</p></td></tr>'
         . '<tr><th>Ranglistenpauschale</th><td><input type="text" name="cfg[rank_fee]" value="' . esc_attr(rtrim(rtrim(number_format((float) ($cfg['rank_fee'] ?? 0), 2, ',', ''), '0'), ',')) . '" class="small-text" placeholder="0"> €  '
         . '<select name="cfg[rank_mode]"><option value="each"' . selected($cfg['rank_mode'] ?? 'each', 'each', false) . '>je DDHF-Turnier</option><option value="once"' . selected($cfg['rank_mode'] ?? 'each', 'once', false) . '>einmal je Anmeldung</option></select>'
-        . '<p class="description">Wird auf den Preis aufgeschlagen für Turniere mit Häkchen „DDHF/HR“ (nie rabattiert, auch Freitickets zahlen sie). 0 = aus. Erscheint als eigene Zeile in Formular-Summe, Bestätigung und Rechnung.</p>'
+        . '<p class="description">Wird auf den Preis aufgeschlagen für Turniere mit Häkchen „DDHF/HR“ (nie rabattiert; Rabattcodes können sie unten bei den Codes mit „erlässt Rangl.-Pauschale“ erlassen). 0 = aus. Erscheint als eigene Zeile in Formular-Summe, Bestätigung und Rechnung.</p>'
         . '<div class="swpa-two"><label>Bezeichnung Deutsch<input type="text" name="cfg[rank_de]" value="' . esc_attr($cfg['rank_de'] ?? '') . '"></label><label>Englisch<input type="text" name="cfg[rank_en]" value="' . esc_attr($cfg['rank_en'] ?? '') . '"></label></div>'
         . '<div class="swpa-two"><label>Hinweistext im Formular Deutsch<textarea name="cfg[rank_help_de]" rows="3">' . esc_textarea($cfg['rank_help_de'] ?? '') . '</textarea></label>'
         . '<label>Englisch<textarea name="cfg[rank_help_en]" rows="3">' . esc_textarea($cfg['rank_help_en'] ?? '') . '</textarea></label></div></td></tr>'
@@ -589,9 +589,10 @@ function swpa_admin_event_form(array $cfg): void {
         ['Rabatt €', fn($r, $p) => $num("{$p}[amount]", $r['amount'] ?? 0)],
         ['Festpreis bei Turnier €', fn($r, $p) => '<input type="text" inputmode="decimal" class="swpa-num" name="' . $p . '[fixed]" value="' . esc_attr(str_replace('.', ',', (string) ($r['fixed'] ?? ''))) . '" placeholder="–" title="leer = kein Festpreis">'],
         ['auch Extras', fn($r, $p) => $chk("{$p}[extras]", $r['extras'] ?? false)],
+        ['erlässt Rangl.-Pauschale', fn($r, $p) => '<span title="Mit diesem Code entfällt die Ranglistenpauschale (z.B. Freitickets, Orga, Helfer)">' . $chk("{$p}[rank_waive]", $r['rank_waive'] ?? false) . '</span>'],
         ['Ticketart', $typeSel],
         ['max. Nutzungen', fn($r, $p) => '<input type="number" min="0" class="swpa-num" name="' . $p . '[max]" value="' . (int) ($r['max'] ?? 0) . '" title="0 = unbegrenzt">'],
-    ], $cfg['codes'] ?? [], ['key' => '', 'code' => '', 'label' => '', 'pct' => 0, 'amount' => 0, 'fixed' => '', 'extras' => false, 'type' => 'participant', 'max' => 0],
+    ], $cfg['codes'] ?? [], ['key' => '', 'code' => '', 'label' => '', 'pct' => 0, 'amount' => 0, 'fixed' => '', 'extras' => false, 'rank_waive' => false, 'type' => 'participant', 'max' => 0],
         'Wer im Formular einen Code eingibt, bekommt den Rabatt aufs Ticket (Tagesticket, Turniere, Workshops); mit „auch Extras“ auch auf Buffet und Leihwaffe. '
         . 'Rabatt % und € lassen sich kombinieren; der Betrag wird nie negativ. 100 % = Ticket kostenlos. '
         . '„Festpreis bei Turnier“: Das Ticket kostet mit Turnierteilnahme genau diesen Betrag (einmal, egal wie viele Tage), ohne Turnier nichts; '

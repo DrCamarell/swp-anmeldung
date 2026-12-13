@@ -142,9 +142,9 @@ function swpa_item_counts_for(array $it, string $what): bool {
     return ($it['group'] ?? '') === 'tournament' && ($it[$what] ?? true);
 }
 
-/** Ranking fee of a selection: [number of charged units, amount]. Charged for DDHF tournaments (each, or once per registration). */
-function swpa_rank_fee(array $cfg, array $items): array {
-    $fee = (float) ($cfg['rank_fee'] ?? 0);
+/** Ranking fee of a selection: [number of charged units, amount]. Charged for DDHF tournaments (each, or once per registration); a code with 'rank_waive' waives it. */
+function swpa_rank_fee(array $cfg, array $items, ?array $disc = null): array {
+    $fee = empty($disc['rank_waive']) ? (float) ($cfg['rank_fee'] ?? 0) : 0.0;
     $n = 0;
     foreach ($items as $k) {
         $it = swpa_item($cfg, (string) $k);
@@ -436,6 +436,7 @@ function swpa_event_sanitize(array $raw, array $old): array {
             // fixed ticket price with tournament participation ('' = none): ticket costs this amount, without tournament nothing
             'fixed'  => trim((string) ($c['fixed'] ?? '')) === '' ? '' : round(max(0, (float) str_replace(',', '.', (string) $c['fixed'])), 2),
             'extras' => !empty($c['extras']),
+            'rank_waive' => !empty($c['rank_waive']),   // the code also waives the ranking fee
             'type'   => isset(SWPA_TYPES[$c['type'] ?? '']) ? $c['type'] : 'participant',
             'max'    => max(0, (int) ($c['max'] ?? 0)),
         ];
