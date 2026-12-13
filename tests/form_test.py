@@ -196,7 +196,7 @@ def main():
     adm = [x for x in blocks if x.startswith("orga@example.org")]
     ok("admin mails (2)", len(adm) == 2, len(adm))
     en = [x for x in blocks if x.startswith("john@example.org")]
-    ok("EN confirmation in English, confirmation+invoice PDF attached (cash)", bool(en) and "thank you for registering" in en[0] and "Registration-confirmation-and-invoice" in en[0], en[:1])
+    ok("EN confirmation in English, invoice PDF attached (cash)", bool(en) and "thank you for registering" in en[0] and "Invoice-TST" in en[0], en[:1])
     pdfs = list((WP / "wp-content" / "test-mails").glob("*.pdf"))
     ok("PDF attachment is a PDF", bool(pdfs) and pdfs[-1].read_bytes()[:4] == b"%PDF")
 

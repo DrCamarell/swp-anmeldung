@@ -9,6 +9,7 @@ add_action('admin_menu', function () {
     add_submenu_page('swpa', 'Ticket', 'Neues Ticket', SWPA_CAP, 'swpa-edit', 'swpa_admin_edit_page');
     add_submenu_page('swpa', 'Shirts', 'Shirts', SWPA_CAP, 'swpa-shirts', 'swpa_admin_shirts_page');
     add_submenu_page('swpa', 'E-Mails', 'E-Mails', SWPA_CAP, 'swpa-mail', 'swpa_admin_mail_page');
+    add_submenu_page('swpa', 'Mail-Vorlagen', 'Mail-Vorlagen', SWPA_CAP, 'swpa-mailtpl', 'swpa_admin_mailtpl_page');
     add_submenu_page('swpa', 'Events', 'Events', SWPA_CAP, 'swpa-events', function () {
         if (function_exists('swpa_admin_events_page')) {
             swpa_admin_events_page();
@@ -393,7 +394,7 @@ add_action('admin_post_swpa_bulk', function () {
         match ($bulk) {
             'paid'    => swpa_reg_set_flag($id, 'paid', true),
             'unpaid'  => swpa_reg_set_flag($id, 'paid', false),
-            'cancel'  => update_post_meta($id, '_swpa_status', 'cancelled'),
+            'cancel'  => swpa_reg_cancel($id),
             'restore' => update_post_meta($id, '_swpa_status', 'registered'),
             default   => null,
         };
@@ -569,6 +570,9 @@ function swpa_admin_edit_page(): void {
     echo '</fieldset></div>';
 
     echo '<p class="swpa-actions">';
+    if ($reg) {
+        echo '<label class="swpa-inline"><input type="checkbox" name="no_mail" value="1"> Keine automatische Mail senden (Ticket geändert / storniert)</label><br>';
+    }
     if ($reg && $reg['invoice']) {
         echo '<label class="swpa-inline"><input type="checkbox" name="reissue" value="1"> neue Rechnungsnummer vergeben, falls sich der Betrag ändert (alte Rechnung wird aufbewahrt)</label><br>';
     }
@@ -832,15 +836,9 @@ add_action('admin_post_swpa_shirts_csv', function () {
 
 /* ---------- e-mails ---------- */
 
-/** Mail templates: payment reminder/confirmation come from the settings (editable there). */
+/** Templates for the mail page: key => [subject, body, attach]. */
 function swpa_mail_presets(): array {
-    $set = swpa_settings();
-    return [
-        'reminder' => [$set['mail_reminder_subject'], $set['mail_reminder_body']],
-        'paid'     => [$set['mail_paid_subject'], $set['mail_paid_body']],
-        'info'     => ['Infos zu {event} #### Information about {event}',
-                       "Hallo {vorname},\n\n…\n\nViele Grüße\n{signatur}\n####\nHi {vorname},\n\n…\n\nBest regards\n{signatur}"],
-    ];
+    return array_map(fn($t) => [$t['subject'], $t['body'], $t['attach']], swpa_mail_templates());
 }
 
 /** Recipients for the mail page: explicit ids or a filter ('all', 'unpaid', 'item:KEY', 'type:KEY'). */
@@ -886,16 +884,19 @@ function swpa_admin_mail_page(): void {
     $preset = sanitize_key((string) ($_GET['preset'] ?? ''));
     $subject = isset($_POST['subject']) ? sanitize_text_field(wp_unslash((string) $_POST['subject'])) : (swpa_mail_presets()[$preset][0] ?? '');
     $body = isset($_POST['body']) ? sanitize_textarea_field(wp_unslash((string) $_POST['body'])) : (swpa_mail_presets()[$preset][1] ?? '');
-    $attach = !empty($_POST['attach']);
+    $attach = isset($_POST['subject']) ? !empty($_POST['attach']) : !empty(swpa_mail_presets()[$preset][2]);
     $preview = !empty($_POST['preview']);
     if ($preview) {
         check_admin_referer('swpa_mail');
     }
     $rcpt = swpa_mail_recipients($cfg, $mode, $ids);
 
-    echo '<p>Vorlagen: <a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => 'reminder', 'mode' => 'unpaid'])) . '">Zahlungserinnerung (an alle Unbezahlten)</a> · '
-        . '<a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => 'paid', 'mode' => $mode, 'ids' => implode(',', $ids)])) . '">Zahlungsbestätigung</a> · '
-        . '<a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => 'info', 'mode' => $mode, 'ids' => implode(',', $ids)])) . '">Info-Mail</a></p>'
+    $links = [];
+    foreach (swpa_mail_templates() as $k => $t) {
+        $links[] = '<a href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'preset' => $k, 'mode' => $k === 'reminder' ? 'unpaid' : $mode, 'ids' => implode(',', $ids)])) . '">'
+            . esc_html($t['name']) . ($t['trigger'] !== '' ? ' (läuft automatisch)' : '') . '</a>';
+    }
+    echo '<p>Vorlage laden: ' . implode(' · ', $links) . ' · <a href="' . esc_url(swpa_admin_url('swpa-mailtpl')) . '"><strong>Vorlagen bearbeiten / neue anlegen</strong></a></p>'
         . '<p class="description">Platzhalter: ' . esc_html(SWPA_MAIL_HELP) . '. Text auf Deutsch, dann eine Zeile <code>####</code>, dann Englisch – jede Person bekommt ihre Sprache.</p>';
     echo '<form method="post" action="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id']])) . '" class="swpa-mail">';
     wp_nonce_field('swpa_mail');

@@ -116,7 +116,7 @@ function swpa_shortcode($atts): string {
                     . '" data-ddhf="' . (swpa_item_counts_for($it, 'ddhf') ? 1 : 0) . '" data-liga="' . (swpa_item_counts_for($it, 'liga') ? 1 : 0)
                     . '" data-group="' . $g . '" data-day="' . esc_attr($it['day']) . '"' . ($full ? ' disabled' : '') . '>'
                     . '<span class="swpa-label">' . $L($it)
-                    . (swpa_t($lang, $it['help_de'] ?? '', $it['help_en'] ?? '') !== '' ? '<small class="swpa-item-help">' . esc_html(swpa_t($lang, $it['help_de'] ?? '', ($it['help_en'] ?? '') ?: ($it['help_de'] ?? ''))) . '</small>' : '')
+                    . swpa_item_help_html($it, $lang)
                     . '</span>'
                     . '<span class="swpa-price">' . esc_html($it['price'] > 0 ? '+ ' . swpa_money($it['price'], $lang)
                         : (in_array($g, ['tournament', 'workshop'], true) && !empty($cfg['day_prices']) ? swpa_t($lang, 'im Ticket', 'in ticket') : swpa_t($lang, 'kostenlos', 'free'))) . '</span>'
@@ -226,6 +226,17 @@ function swpa_shortcode($atts): string {
     return $out;
 }
 
+/** Short hint under an item, with a link to the event page if one is set. */
+function swpa_item_help_html(array $it, string $lang): string {
+    $txt = swpa_t($lang, $it['help_de'] ?? '', ($it['help_en'] ?? '') ?: ($it['help_de'] ?? ''));
+    $url = (string) ($it['help_url'] ?? '');
+    if ($txt === '' && $url === '') {
+        return '';
+    }
+    return '<small class="swpa-item-help">' . esc_html($txt)
+        . ($url !== '' ? ' <a href="' . esc_url($url) . '" target="_blank" rel="noopener">' . esc_html(swpa_t($lang, 'Details auf der Event-Seite', 'Details on the event page')) . '</a>' : '') . '</small>';
+}
+
 /** Shirt section of the form: mockups with live text preview, rows of cut/size/text added with a button (form.js). */
 function swpa_form_shirts(array $cfg, string $lang): string {
     if (!swpa_shirt_open($cfg)) {
@@ -319,10 +330,35 @@ function swpa_rest_register(WP_REST_Request $req) {
         "Thank you, {$reg['data']['first']}! Your registration has been received. You will get a confirmation e-mail at {$reg['data']['email']}"
             . ($reg['data']['payment'] === 'transfer' ? ' with the invoice and bank details.' : '.'));
     $msg .= ' ' . swpa_t($lang, 'Betrag: ', 'Amount: ') . swpa_money((float) $res['total'], $lang);
-    $msg .= ' ' . swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort. Dort findest du die Bestätigung und die Rechnung als PDF.',
-                                'Please also check your spam folder – our e-mail sometimes ends up there. It contains your confirmation and the invoice as a PDF.');
-    return new WP_REST_Response(['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total']], 200);
+    $msg .= ' ' . swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort. Dort findest du die Rechnung als PDF.',
+                                'Please also check your spam folder – our e-mail sometimes ends up there. It contains the invoice as a PDF.');
+    $dl = $reg['invoice'] ? swpa_download_url((int) $res['id']) : '';
+    return new WP_REST_Response(['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total'], 'download' => $dl,
+        'download_label' => swpa_t($lang, 'Anmeldebestätigung und Rechnung als PDF herunterladen', 'Download registration confirmation and invoice as PDF')], 200);
 }
+
+/** Signed link to the confirmation + invoice PDF of a registration (shown after submitting; the token cannot be guessed). */
+function swpa_download_url(int $id): string {
+    return add_query_arg(['action' => 'swpa_download', 'id' => $id, 't' => hash_hmac('sha256', "swpa-dl|$id", wp_salt('auth'))], admin_url('admin-post.php'));
+}
+
+function swpa_download_pdf(): void {
+    $id = (int) ($_GET['id'] ?? 0);
+    $t = (string) ($_GET['t'] ?? '');
+    if (!$id || !hash_equals(hash_hmac('sha256', "swpa-dl|$id", wp_salt('auth')), $t) || !($pdf = swpa_invoice_pdf($id, true))) {
+        wp_die('Link ungültig / invalid link.', '', ['response' => 404]);
+    }
+    $reg = swpa_reg_get($id);
+    nocache_headers();
+    header('X-Robots-Tag: noindex');
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: attachment; filename="' . swpa_t($reg['lang'], 'Anmeldebestaetigung-und-Rechnung-', 'Registration-confirmation-and-invoice-') . sanitize_file_name($reg['invoice']['number']) . '.pdf"');
+    header('Content-Length: ' . strlen($pdf));
+    echo $pdf;
+    exit;
+}
+add_action('admin_post_nopriv_swpa_download', 'swpa_download_pdf');
+add_action('admin_post_swpa_download', 'swpa_download_pdf');
 
 /** Admin preview of the form without a page: /?swpa_preview=<slug>&lang=de|en (theme styles, nothing is saved). */
 function swpa_preview_url(string $slug, string $lang = 'de'): string {

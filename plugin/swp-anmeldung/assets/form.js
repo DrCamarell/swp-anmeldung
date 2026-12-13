@@ -260,6 +260,11 @@
             form.hidden = true;
             if (done) {
               done.textContent = res.message;
+              if (res.download) {
+                var p = document.createElement('p'), a = document.createElement('a');
+                a.href = res.download; a.className = 'swpa-download'; a.textContent = '⬇ ' + (res.download_label || 'PDF');
+                p.appendChild(a); done.appendChild(p);
+              }
               done.hidden = false;
               done.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }

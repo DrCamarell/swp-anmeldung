@@ -25,15 +25,10 @@ const SWPA_SETTING_FIELDS = [
     'footer_line' => ['Fußzeile: Zeile darunter (z.B. Registereintrag)', 'text'],
     'img_footer' => ['Fußzeile: Logoleiste als ein Bild (volle Breite; optional)', 'media'],
     'notify'   => ['Benachrichtigung bei neuer Anmeldung und Erinnerung an die Löschfrist an', 'email'],
-    'reply_to' => ['Antwortadresse für Teilnehmer-Mails', 'email'],
+    'reply_to' => ['Antwortadresse für Teilnehmer-Mails (leer = Absenderadresse)', 'email'],
     'from_email' => ['Absenderadresse für Teilnehmer-Mails (Postfach der eigenen Domain, z.B. events@schildwache-potsdam.de; leer = WordPress-Standard)', 'email'],
     'from_name' => ['Absendername für Teilnehmer-Mails (leer = Rechnungssteller)', 'text'],
     'signature' => ['Gruß / Unterschrift unter allen Mails ({signatur})', 'text'],
-    'paid_mail' => ['Zahlungsbestätigung automatisch senden, sobald „bezahlt“ gesetzt wird', 'checkbox'],
-    'mail_paid_subject' => ['Zahlungsbestätigung: Betreff (Deutsch #### Englisch)', 'text'],
-    'mail_paid_body'    => ['Zahlungsbestätigung: Text (Deutsch, dann eine Zeile ####, dann Englisch)', 'mailbody'],
-    'mail_reminder_subject' => ['Zahlungserinnerung: Betreff (Deutsch #### Englisch)', 'text'],
-    'mail_reminder_body'    => ['Zahlungserinnerung: Text (Deutsch, dann eine Zeile ####, dann Englisch)', 'mailbody'],
 ];
 
 /** Placeholders usable in all mail texts (also shown in the backend). */
@@ -53,8 +48,7 @@ function swpa_settings(): array {
     $defaults['notify'] = 'events@schildwache-potsdam.de';
     $defaults['holder'] = 'Schildwache Potsdam e.V.';
     $defaults['signature'] = 'Das Orga-Team';
-    $defaults['paid_mail'] = '1';
-    $defaults = array_replace($defaults, SWPA_MAIL_DEFAULTS);
+    $defaults['from_email'] = 'events@schildwache-potsdam.de';
     $s = get_option('swpa_settings', []);
     return array_replace($defaults, is_array($s) ? $s : []);
 }
@@ -91,8 +85,9 @@ function swpa_mail_headers(): array {
         $name = trim(str_replace(['"', "\r", "\n", '<', '>'], '', (string) ($set['from_name'] !== '' ? $set['from_name'] : $set['name'])));
         $h[] = 'From: ' . ($name !== '' ? "\"$name\" " : '') . '<' . $set['from_email'] . '>';
     }
-    if (is_email($set['reply_to'])) {
-        $h[] = 'Reply-To: ' . $set['reply_to'];
+    $reply = is_email($set['reply_to']) ? $set['reply_to'] : (is_email($set['from_email']) ? $set['from_email'] : '');
+    if ($reply !== '') {
+        $h[] = 'Reply-To: ' . $reply;
     }
     return $h;
 }

@@ -44,11 +44,19 @@ ok("PDF with confirmation has one more page", r["pages_conf"] == r["pages_plain"
 m = mails()
 ok("From header with own address", 'From: "Test Verein" <events@example.org>' in m)
 ok("Reply-To kept", "Reply-To: antwort@example.org" in m)
-ok("body mentions PDF attachment", "Anmeldebestätigung und die Rechnung als PDF" in m)
+ok("body mentions invoice PDF attachment", "Im Anhang findest du die Rechnung als PDF" in m)
 for pay in ("transfer", "cash"):
     blk = m.split(f"=== To: {pay}@example.org")[-1].split("=== To:")[0]
-    ok(f"{pay}: combined PDF attached", re.search(r"Attachments: .*Anmeldebestaetigung-und-Rechnung-MT", blk) is not None or "Anmeldebestaetigung-und-Rechnung" in blk, blk[:300])
-php_json("""$s = swpa_settings(); $s['from_email'] = ''; $s['from_name'] = ''; $s['reply_to'] = ''; update_option('swpa_settings', $s, false); echo json_encode([1]);""")
+    ok(f"{pay}: invoice PDF attached (invoice only)", re.search(r"Attachments: \d+_Rechnung-[A-Z]+-MT", blk) is not None and "Anmeldebestaetigung" not in blk, blk[:300])
+# download link (as the form returns it): signed, gives the combined PDF; wrong token is refused
+import requests
+dl = php_json("$id = swpa_reg_ids(swpa_event_by_slug('mailpdf-test')['id'])[0]; echo json_encode(['u' => swpa_download_url($id)]);")["u"]
+resp = requests.get(dl.replace("localhost", "127.0.0.1"))
+ok("download link gives a PDF", resp.status_code == 200 and resp.headers.get("Content-Type", "").startswith("application/pdf") and resp.content[:4] == b"%PDF", resp.status_code)
+ok("download PDF has confirmation + invoice (2 pages)", len(re.findall(rb"/Type /Page\b", resp.content)) == 2)
+bad_resp = requests.get(re.sub(r"t=[0-9a-f]+", "t=deadbeef", dl).replace("localhost", "127.0.0.1"))
+ok("wrong token refused", bad_resp.status_code == 404)
+php_json("""$s = swpa_settings(); $s['from_email'] = 'events@schildwache-potsdam.de'; $s['from_name'] = ''; $s['reply_to'] = 'orga@example.org'; update_option('swpa_settings', $s, false); echo json_encode([1]);""")
 bad = [n for n, c in results if not c]
 print(f"{len(results) - len(bad)}/{len(results)}")
 sys.exit(1 if bad else 0)

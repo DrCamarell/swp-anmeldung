@@ -551,8 +551,9 @@ function swpa_admin_event_form(array $cfg): void {
         ['Damen+', fn($r, $p) => $chk("{$p}[women]", $r['women'] ?? false)],
         ['DDHF/HR', fn($r, $p) => '<span title="Turnier zählt für DDHF-Rangliste/HEMA Ratings (dann ist die Zustimmung „bei DDHF/HR-Turnier“ Pflicht)">' . $chk("{$p}[ddhf]", $r['ddhf'] ?? true) . '</span>'],
         ['TdS-Liga', fn($r, $p) => '<span title="Turnier zählt für die TdS-Liga (dann ist die Zustimmung „bei TdS-Liga-Turnier“ Pflicht)">' . $chk("{$p}[liga]", $r['liga'] ?? true) . '</span>'],
-        ['Hinweis DE / EN (optional)', fn($r, $p) => $in("{$p}[help_de]", $r['help_de'] ?? '', 'placeholder="Deutsch"') . $in("{$p}[help_en]", $r['help_en'] ?? '', 'placeholder="Englisch"')],
-    ], $cfg['items'], ['key' => '', 'group' => 'tournament', 'day' => '', 'de' => '', 'en' => '', 'price' => 0, 'cap' => 0, 'women' => false, 'help_de' => '', 'help_en' => '', 'ddhf' => true, 'liga' => true],
+        ['Hinweis DE / EN (optional)', fn($r, $p) => $in("{$p}[help_de]", $r['help_de'] ?? '', 'placeholder="Deutsch"') . $in("{$p}[help_en]", $r['help_en'] ?? '', 'placeholder="Englisch"')
+            . '<input type="url" name="' . $p . '[help_url]" value="' . esc_attr($r['help_url'] ?? '') . '" placeholder="Link zur Event-Seite (optional)" title="Zeigt hinter dem Hinweis einen Link „Details“">'],
+    ], $cfg['items'], ['key' => '', 'group' => 'tournament', 'day' => '', 'de' => '', 'en' => '', 'price' => 0, 'cap' => 0, 'women' => false, 'help_de' => '', 'help_en' => '', 'help_url' => '', 'ddhf' => true, 'liga' => true],
         'Turniere und Workshops mit Preis 0 sind im Tagesticket enthalten. Plätze 0 = unbegrenzt. Leihwaffen gibt es nur zusammen mit einem Turnier am selben Tag (im Text sagen, für welches Turnier). Zeilen ohne deutschen Text werden beim Speichern entfernt.',
         fn($r) => $usage['items'][$r['key'] ?? ''] ?? 0);
     $regs = count(swpa_reg_ids($id));

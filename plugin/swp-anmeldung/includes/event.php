@@ -19,7 +19,7 @@ function swpa_event_template(): array {
     // ddhf/liga: a tournament counts for the DDHF ranking / HEMA Ratings resp. the TdS league (decides which transfer consents are needed)
     $it = fn($group, $day, $de, $en, $price, $cap = 0, $women = false, $help_de = '', $help_en = '', $ddhf = true, $liga = true) =>
         ['key' => swpa_key(), 'group' => $group, 'day' => $day, 'de' => $de, 'en' => $en, 'price' => $price, 'cap' => $cap, 'women' => $women,
-         'help_de' => $help_de, 'help_en' => $help_en, 'ddhf' => $ddhf, 'liga' => $liga];
+         'help_de' => $help_de, 'help_en' => $help_en, 'help_url' => '', 'ddhf' => $ddhf, 'liga' => $liga];
     $opt = fn(...$o) => array_map(fn($x) => ['key' => swpa_key(), 'de' => $x[0], 'en' => $x[1]], $o);
     return [
         'slug'     => '',
@@ -41,8 +41,8 @@ function swpa_event_template(): array {
             $it('tournament', $sa, 'Rapier Offen', 'Rapier Open', 0),
             $it('tournament', $sa, 'Rapier Damen+', 'Rapier Women+', 0, 0, true),
             $it('tournament', $sa, 'Seitschwert Anfänger (Nylonschwerter werden gestellt)', 'Sidesword Beginners (nylon swords provided)', 0, 0, false,
-                'Für Anfänger*innen: weniger als 2 Jahre Fechterfahrung und höchstens 1 Turnier bisher. Details auf der Event-Seite.',
-                'For beginners: less than 2 years of fencing experience and at most 1 tournament so far. Details on the event page.', false),
+                'Nur für Anfänger*innen: weniger als 2 Jahre Fechterfahrung und höchstens 1 Turnier bisher.',
+                'Beginners only: less than 2 years of fencing experience and at most 1 tournament so far.', false),
             $it('workshop', $sa, 'Workshop 1 (Samstag)', 'Workshop 1 (Saturday)', 0),
             $it('workshop', $sa, 'Workshop 2 (Samstag)', 'Workshop 2 (Saturday)', 0),
             // Sunday: sidesword open/women+, Spada a la Bolognese (companion weapons, nylon provided)
@@ -388,6 +388,7 @@ function swpa_event_sanitize(array $raw, array $old): array {
             'cap'   => max(0, (int) ($it['cap'] ?? 0)),
             'women' => !empty($it['women']),
             'help_de' => $txt($it['help_de'] ?? ''), 'help_en' => $txt($it['help_en'] ?? ''),
+            'help_url' => esc_url_raw(wp_unslash((string) ($it['help_url'] ?? ''))),
             'ddhf'  => !empty($it['ddhf']), 'liga' => !empty($it['liga']),
         ];
     }

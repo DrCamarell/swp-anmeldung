@@ -492,8 +492,25 @@ function swpa_reg_save_admin(array $cfg, int $id, array $in): array {
     update_post_meta($id, '_swpa_checkin', !empty($in['checkin']) ? 1 : 0);
     update_post_meta($id, '_swpa_admin_note', mb_substr(sanitize_textarea_field((string) ($in['admin_note'] ?? '')), 0, 2000));
     swpa_after_paid_change($id, $was_paid);
+    if ($old && empty($in['no_mail'])) {
+        $new = swpa_reg_get($id);
+        if ($old['status'] !== 'cancelled' && $new['status'] === 'cancelled') {
+            swpa_mail_auto($id, 'cancelled');
+        } elseif ($new['status'] !== 'cancelled' && swpa_reg_signature($old) !== swpa_reg_signature($new)) {
+            swpa_mail_auto($id, 'changed');
+        }
+    }
     $changed = $old && $old['invoice'] && abs($old['total'] - $total) >= 0.01;
     return ['ok' => true, 'id' => $id, 'errors' => [], 'changed_total' => (bool) $changed, 'old_total' => $old ? $old['total'] : null];
+}
+
+/** Cancel a registration; the automatic cancellation mail goes out once. */
+function swpa_reg_cancel(int $id): void {
+    $was = get_post_meta($id, '_swpa_status', true);
+    update_post_meta($id, '_swpa_status', 'cancelled');
+    if ($was !== 'cancelled') {
+        swpa_mail_auto($id, 'cancelled');
+    }
 }
 
 function swpa_reg_set_flag(int $id, string $flag, bool $on): bool {
@@ -583,32 +600,16 @@ function swpa_mail_placeholders(string $text, array $cfg, array $reg): string {
     ]);
 }
 
-/** Payment confirmation (template from settings), with the invoice marked as paid attached. */
+/** Payment confirmation (template 'paid', see Mail-Vorlagen), with the invoice marked as paid attached. */
 function swpa_mail_paid(int $id): bool {
-    $reg = swpa_reg_get($id);
-    $cfg = $reg ? swpa_event_cfg($reg['event']) : null;
-    if (!$reg || !$cfg || !is_email($reg['data']['email'] ?? '')) {
-        return false;
-    }
-    $set = swpa_settings();
-    $subject = swpa_mail_placeholders($set['mail_paid_subject'], $cfg, $reg);
-    $file = $reg['invoice'] ? swpa_invoice_pdf_file($id) : null;
-    $ok = wp_mail($reg['data']['email'], $subject, swpa_mail_placeholders($set['mail_paid_body'], $cfg, $reg), swpa_mail_headers(), array_filter([$file]));
-    if ($file) {
-        @unlink($file);
-        @rmdir(dirname($file));
-    }
-    if ($ok) {
-        swpa_reg_log_mail($id, $subject);
-    }
-    return $ok;
+    return swpa_mail_send_tpl($id, 'paid');
 }
 
 /** Called whenever "paid" may have changed: sends the confirmation once when it switches to paid. */
 function swpa_after_paid_change(int $id, bool $was_paid): void {
     $reg = swpa_reg_get($id);
-    if ($reg && !$was_paid && $reg['paid'] && $reg['total'] > 0 && swpa_settings()['paid_mail'] === '1') {
-        swpa_mail_paid($id);
+    if ($reg && !$was_paid && $reg['paid'] && $reg['total'] > 0) {
+        swpa_mail_auto($id, 'paid');
     }
 }
 
@@ -667,7 +668,7 @@ function swpa_mail_confirmation(int $id): void {
     $set = swpa_settings();
     $files = [];
     if ($reg['invoice']) {
-        $files[] = swpa_invoice_pdf_file($id, true);   // confirmation page + invoice in one PDF, for every payment method
+        $files[] = swpa_invoice_pdf_file($id);   // the invoice (every payment method); confirmation + invoice is the download on the page
     }
     wp_mail($reg['data']['email'], $subject, $body, swpa_mail_headers(), array_filter($files));
     foreach (array_filter($files) as $f) {
@@ -687,7 +688,7 @@ function swpa_confirmation_content(array $cfg, array $reg): array {
                "Hi {$reg['data']['first']},\n\nthank you for registering for $title! Your details:\n\n")
         . swpa_reg_summary_text($cfg, $reg) . "\n";
     if ($inv) {
-        $body .= $t("Im Anhang findest du deine Anmeldebestätigung und die Rechnung als PDF.\n\n", "Attached you will find your registration confirmation and the invoice as a PDF.\n\n");
+        $body .= $t("Im Anhang findest du die Rechnung als PDF.\n\n", "Attached you will find the invoice as a PDF.\n\n");
     }
     if ($reg['data']['payment'] === 'transfer' && $inv) {
         $body .= $t("Bitte überweise den Betrag innerhalb von {$cfg['pay_days']} Tagen auf folgendes Konto (Rechnung siehe Anhang):\n",
