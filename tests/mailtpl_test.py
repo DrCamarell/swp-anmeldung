@@ -47,7 +47,7 @@ ok("item link rendered", 'href="https://example.org/beginner"' in r["help_html"]
 
 php_json(f"swpa_reg_set_flag({rid}, 'paid', true); echo json_encode([1]);")
 m = mails()
-ok("paid -> automatic mail", "Zahlung erhalten" in m and "From: \"Schildwache Potsdam e.V.\" <events@schildwache-potsdam.de>" in m, m[-400:])
+ok("paid -> automatic mail", "Geldeingangs- und Anmeldebestätigung" in m and "From: \"Schildwache Potsdam e.V.\" <events@schildwache-potsdam.de>" in m, m[-400:])
 ok("replies go to events@", "Reply-To: events@schildwache-potsdam.de" in m)
 
 n0 = m.count("=== To:")
