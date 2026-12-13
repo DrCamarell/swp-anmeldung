@@ -954,10 +954,7 @@ add_action('admin_post_swpa_mail_send', function () {
         exit;
     }
     $set = swpa_settings();
-    $headers = ['Content-Type: text/plain; charset=UTF-8'];
-    if (is_email($set['reply_to'])) {
-        $headers[] = 'Reply-To: ' . $set['reply_to'];
-    }
+    $headers = swpa_mail_headers();
     $sent = 0;
     $fail = 0;
     foreach (swpa_mail_recipients($cfg, $mode, $ids) as $r) {

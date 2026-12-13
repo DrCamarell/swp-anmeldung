@@ -319,6 +319,8 @@ function swpa_rest_register(WP_REST_Request $req) {
         "Thank you, {$reg['data']['first']}! Your registration has been received. You will get a confirmation e-mail at {$reg['data']['email']}"
             . ($reg['data']['payment'] === 'transfer' ? ' with the invoice and bank details.' : '.'));
     $msg .= ' ' . swpa_t($lang, 'Betrag: ', 'Amount: ') . swpa_money((float) $res['total'], $lang);
+    $msg .= ' ' . swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort. Dort findest du die Bestätigung und die Rechnung als PDF.',
+                                'Please also check your spam folder – our e-mail sometimes ends up there. It contains your confirmation and the invoice as a PDF.');
     return new WP_REST_Response(['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total']], 200);
 }
 

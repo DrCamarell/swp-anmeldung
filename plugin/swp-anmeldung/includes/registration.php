@@ -593,11 +593,7 @@ function swpa_mail_paid(int $id): bool {
     $set = swpa_settings();
     $subject = swpa_mail_placeholders($set['mail_paid_subject'], $cfg, $reg);
     $file = $reg['invoice'] ? swpa_invoice_pdf_file($id) : null;
-    $headers = ['Content-Type: text/plain; charset=UTF-8'];
-    if (is_email($set['reply_to'])) {
-        $headers[] = 'Reply-To: ' . $set['reply_to'];
-    }
-    $ok = wp_mail($reg['data']['email'], $subject, swpa_mail_placeholders($set['mail_paid_body'], $cfg, $reg), $headers, array_filter([$file]));
+    $ok = wp_mail($reg['data']['email'], $subject, swpa_mail_placeholders($set['mail_paid_body'], $cfg, $reg), swpa_mail_headers(), array_filter([$file]));
     if ($file) {
         @unlink($file);
         @rmdir(dirname($file));
@@ -670,14 +666,10 @@ function swpa_mail_confirmation(int $id): void {
     [$subject, $body] = swpa_confirmation_content($cfg, $reg);
     $set = swpa_settings();
     $files = [];
-    if ($reg['data']['payment'] === 'transfer' && $reg['invoice']) {
-        $files[] = swpa_invoice_pdf_file($id);
+    if ($reg['invoice']) {
+        $files[] = swpa_invoice_pdf_file($id, true);   // confirmation page + invoice in one PDF, for every payment method
     }
-    $headers = ['Content-Type: text/plain; charset=UTF-8'];
-    if (is_email($set['reply_to'])) {
-        $headers[] = 'Reply-To: ' . $set['reply_to'];
-    }
-    wp_mail($reg['data']['email'], $subject, $body, $headers, array_filter($files));
+    wp_mail($reg['data']['email'], $subject, $body, swpa_mail_headers(), array_filter($files));
     foreach (array_filter($files) as $f) {
         @unlink($f);
         @rmdir(dirname($f));
@@ -694,9 +686,12 @@ function swpa_confirmation_content(array $cfg, array $reg): array {
     $body = $t("Hallo {$reg['data']['first']},\n\nvielen Dank für deine Anmeldung zu $title! Hier deine Angaben:\n\n",
                "Hi {$reg['data']['first']},\n\nthank you for registering for $title! Your details:\n\n")
         . swpa_reg_summary_text($cfg, $reg) . "\n";
+    if ($inv) {
+        $body .= $t("Im Anhang findest du deine Anmeldebestätigung und die Rechnung als PDF.\n\n", "Attached you will find your registration confirmation and the invoice as a PDF.\n\n");
+    }
     if ($reg['data']['payment'] === 'transfer' && $inv) {
-        $body .= $t("Bitte überweise den Betrag innerhalb von {$cfg['pay_days']} Tagen auf folgendes Konto (die Rechnung hängt an):\n",
-                    "Please transfer the amount within {$cfg['pay_days']} days to the following account (invoice attached):\n")
+        $body .= $t("Bitte überweise den Betrag innerhalb von {$cfg['pay_days']} Tagen auf folgendes Konto (Rechnung siehe Anhang):\n",
+                    "Please transfer the amount within {$cfg['pay_days']} days to the following account (invoice attached, see above):\n")
             . $t('Kontoinhaber', 'Account holder') . ": {$set['holder']}\nIBAN: {$set['iban']}\nBIC: {$set['bic']}\n"
             . $t('Verwendungszweck', 'Reference') . ": {$inv['number']} {$reg['data']['last']}\n"
             . $t('Betrag', 'Amount') . ': ' . swpa_money($reg['total'], $l) . "\n\n";

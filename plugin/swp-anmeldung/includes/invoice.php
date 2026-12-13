@@ -87,7 +87,7 @@ function swpa_pdf_txt(string $s): string {
 }
 
 /** PDF content as string. Language follows the registration (DE/EN). */
-function swpa_invoice_pdf(int $id): ?string {
+function swpa_invoice_pdf(int $id, bool $confirmation = false): ?string {
     $reg = swpa_reg_get($id);
     $cfg = $reg ? swpa_event_cfg($reg['event']) : null;
     if (!$reg || !$cfg || !$reg['invoice']) {
@@ -107,7 +107,35 @@ function swpa_invoice_pdf(int $id): ?string {
         'payment' => $d['payment'] ?? 'transfer', 'paid' => $reg['paid'], 'pay_days' => (int) ($cfg['pay_days'] ?? 14),
         'reference' => trim($inv['number'] . ' ' . ($d['last'] ?? '')),
         'test' => $reg['test'],
+        'confirmation' => $confirmation ? swpa_confirmation_facts($cfg, $reg) : null,
     ]);
+}
+
+/** Data of the registration confirmation page that is put in front of the invoice (mail attachment). */
+function swpa_confirmation_facts(array $cfg, array $reg): array {
+    $l = $reg['lang'];
+    $d = $reg['data'];
+    $t = fn($de, $en) => swpa_t($l, $de, $en);
+    $ts = strtotime((string) ($reg['created'] ?? '')) ?: time();
+    $facts = [
+        [$t('Name', 'Name'), trim("{$d['first']} {$d['last']}")],
+        [$t('Verein', 'Club'), (string) ($d['club'] ?? '')],
+        [$t('E-Mail', 'E-mail'), (string) ($d['email'] ?? '')],
+        [$t('Angemeldet am', 'Registered on'), $l === 'en' ? wp_date('j F Y, g:i a', $ts) : wp_date('d.m.Y, H:i \\U\\h\\r', $ts)],
+        [$t('Zahlungsart', 'Payment'), swpa_t($l, ...SWPA_PAYMENTS[$d['payment'] ?? 'transfer'])],
+        [$t('Rechnungsnummer', 'Invoice no.'), (string) ($reg['invoice']['number'] ?? '')],
+    ];
+    if ($reg['total'] <= 0) {
+        $note = $t('Es ist nichts zu bezahlen. Die Rechnung findest du auf der nächsten Seite.', 'Nothing is due. The invoice is on the next page.');
+    } elseif (($d['payment'] ?? '') === 'cash') {
+        $note = $t('Du bezahlst bar vor Ort beim Check-in. Die Rechnung findest du auf der nächsten Seite.', 'You pay in cash on site at check-in. The invoice is on the next page.');
+    } else {
+        $note = $t("Bitte überweise den Betrag innerhalb von {$cfg['pay_days']} Tagen. Rechnung und Bankverbindung findest du auf der nächsten Seite.",
+                   "Please transfer the amount within {$cfg['pay_days']} days. Invoice and bank details are on the next page.");
+    }
+    $note .= "\n\n" . $t('Bitte bewahre dieses Dokument auf. Wenn sich etwas ändert oder du absagen musst, antworte einfach auf unsere E-Mail.',
+                         'Please keep this document. If anything changes or you need to cancel, just reply to our e-mail.');
+    return ['first' => (string) $d['first'], 'facts' => array_values(array_filter($facts, fn($f) => $f[1] !== '')), 'note' => $note];
 }
 
 /** Sample invoice with the current settings (settings page preview). */
@@ -204,8 +232,8 @@ function swpa_invoice_render(array $c): string {
     };
     $pdf->SetMargins($L, 20, 210 - $L - $W);
     $pdf->SetAutoPageBreak(true, $footH + 5);
-    $pdf->AddPage();
-
+    // letterhead + address window + date: drawn on the first page of every part (confirmation, invoice)
+    $head = function () use ($pdf, $L, $W, $is, $x, $F, $gray, $c, $date, $place) {
     // letterhead: lettering/name and lines right-aligned, logos to the right of it
     $logos = array_values(array_filter([swpa_settings_image($is, 'img_logo1'), swpa_settings_image($is, 'img_logo2')]));
     $logoH = 16;
@@ -249,6 +277,44 @@ function swpa_invoice_render(array $c): string {
     $pdf->Ln(6);
     $pdf->Cell(0, 5, $x(($place !== '' ? "$place, " : '') . $date), 0, 1, 'R');
     $pdf->Ln(6);
+    };
+    $pdf->AddPage();
+    $head();
+
+    // confirmation of registration first (if given), the invoice follows on its own page
+    if (!empty($c['confirmation'])) {
+        $cf = $c['confirmation'];
+        $pdf->SetFont($F, 'B', 13);
+        $pdf->Cell(0, 7, (!empty($c['test']) ? $t('TESTLAUF ', 'TEST RUN ') : '') . $t('Anmeldebestätigung', 'Registration confirmation'), 0, 1);
+        $pdf->Ln(2);
+        $pdf->SetFont($F, '', 11);
+        $pdf->MultiCell(0, 5, $t('Hallo ', 'Hello ') . $x($cf['first']) . ',');
+        $pdf->Ln(1);
+        $pdf->MultiCell(0, 5, $t("vielen Dank, deine Anmeldung zu „{$c['event']}“ ist bei uns eingegangen.", "thank you, your registration for “{$c['event']}” has been received."));
+        $pdf->Ln(3);
+        foreach ($cf['facts'] as [$k, $v]) {
+            $pdf->SetFont($F, 'B', 10.5);
+            $pdf->Cell(42, 5.5, $x($k), 0, 0);
+            $pdf->SetFont($F, '', 10.5);
+            $pdf->MultiCell(0, 5.5, $x($v));
+        }
+        $pdf->Ln(3);
+        $pdf->SetFont($F, 'B', 11);
+        $pdf->Cell(0, 6, $t('Deine Buchung', 'Your booking'), 0, 1);
+        $pdf->SetFont($F, '', 10.5);
+        foreach ($c['lines'] as $ln) {
+            $pdf->Cell(130, 5.5, $x('• ' . $ln['label']), 0, 0);
+            $pdf->Cell(40, 5.5, $ln['price'] === null ? $t('inkl.', 'incl.') : $money($ln['price']), 0, 1, 'R');
+        }
+        $pdf->SetFont($F, 'B', 10.5);
+        $pdf->Cell(130, 6.5, $t('Gesamtsumme', 'Total'), 'T', 0);
+        $pdf->Cell(40, 6.5, $money($c['total']), 'T', 1, 'R');
+        $pdf->Ln(4);
+        $pdf->SetFont($F, '', 10.5);
+        $pdf->MultiCell(0, 5, $x($cf['note']));
+        $pdf->AddPage();
+        $head();
+    }
 
     // title and text
     if (!empty($c['test'])) {
@@ -356,15 +422,16 @@ function swpa_invoice_footer_cols(array $is, string $l): array {
 }
 
 /** Write the PDF to a temp file (for mail attachments). Caller deletes it. */
-function swpa_invoice_pdf_file(int $id): ?string {
-    $pdf = swpa_invoice_pdf($id);
+function swpa_invoice_pdf_file(int $id, bool $confirmation = false): ?string {
+    $pdf = swpa_invoice_pdf($id, $confirmation);
     $reg = swpa_reg_get($id);
     if ($pdf === null || !$reg) {
         return null;
     }
     $dir = trailingslashit(get_temp_dir()) . 'swpa-' . wp_generate_password(8, false);
     wp_mkdir_p($dir);
-    $f = "$dir/" . swpa_t($reg['lang'], 'Rechnung', 'Invoice') . "-{$reg['invoice']['number']}.pdf";
+    $f = "$dir/" . ($confirmation ? swpa_t($reg['lang'], 'Anmeldebestaetigung-und-Rechnung', 'Registration-confirmation-and-invoice') : swpa_t($reg['lang'], 'Rechnung', 'Invoice'))
+        . "-{$reg['invoice']['number']}.pdf";
     file_put_contents($f, $pdf);
     return $f;
 }

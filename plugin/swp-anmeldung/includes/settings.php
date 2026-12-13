@@ -26,6 +26,8 @@ const SWPA_SETTING_FIELDS = [
     'img_footer' => ['Fußzeile: Logoleiste als ein Bild (volle Breite; optional)', 'media'],
     'notify'   => ['Benachrichtigung bei neuer Anmeldung und Erinnerung an die Löschfrist an', 'email'],
     'reply_to' => ['Antwortadresse für Teilnehmer-Mails', 'email'],
+    'from_email' => ['Absenderadresse für Teilnehmer-Mails (Postfach der eigenen Domain, z.B. events@schildwache-potsdam.de; leer = WordPress-Standard)', 'email'],
+    'from_name' => ['Absendername für Teilnehmer-Mails (leer = Rechnungssteller)', 'text'],
     'signature' => ['Gruß / Unterschrift unter allen Mails ({signatur})', 'text'],
     'paid_mail' => ['Zahlungsbestätigung automatisch senden, sobald „bezahlt“ gesetzt wird', 'checkbox'],
     'mail_paid_subject' => ['Zahlungsbestätigung: Betreff (Deutsch #### Englisch)', 'text'],
@@ -79,4 +81,18 @@ function swpa_settings_image(array $s, string $key): string {
     $id = (int) ($s[$key] ?? 0);
     $f = $id ? (string) get_attached_file($id) : '';
     return $f !== '' && is_readable($f) && preg_match('/\.(png|jpe?g)$/i', $f) ? $f : '';
+}
+
+/** Headers for mails to participants: plain text, From (own domain, less spam) and Reply-To from the settings. */
+function swpa_mail_headers(): array {
+    $set = swpa_settings();
+    $h = ['Content-Type: text/plain; charset=UTF-8'];
+    if (is_email($set['from_email'])) {
+        $name = trim(str_replace(['"', "\r", "\n", '<', '>'], '', (string) ($set['from_name'] !== '' ? $set['from_name'] : $set['name'])));
+        $h[] = 'From: ' . ($name !== '' ? "\"$name\" " : '') . '<' . $set['from_email'] . '>';
+    }
+    if (is_email($set['reply_to'])) {
+        $h[] = 'Reply-To: ' . $set['reply_to'];
+    }
+    return $h;
 }
