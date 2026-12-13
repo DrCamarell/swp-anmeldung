@@ -7,7 +7,7 @@ defined('ABSPATH') || exit;
 const SWPA_TDS_SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL'];
 const SWPA_TDS_NAME_MAX = 24;
 const SWPA_TDS_SLOGANS = [
-    1 => 'You seem a decent fellow, I hate to double you!',
+    1 => 'You seem a decent fellow, I hate to be doubled by you!',
     2 => 'You seem a decent fellow, I hate to beat you...',
     3 => 'Hello, my name is {name}. You defeated my coach. Prepare to be doubled.',
 ];
