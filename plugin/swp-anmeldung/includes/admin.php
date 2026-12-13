@@ -8,6 +8,7 @@ add_action('admin_menu', function () {
     add_submenu_page('swpa', 'Anmeldungen', 'Übersicht', SWPA_CAP, 'swpa', 'swpa_admin_list_page');
     add_submenu_page('swpa', 'Ticket', 'Neues Ticket', SWPA_CAP, 'swpa-edit', 'swpa_admin_edit_page');
     add_submenu_page('swpa', 'Shirts', 'Shirts', SWPA_CAP, 'swpa-shirts', 'swpa_admin_shirts_page');
+    add_submenu_page('swpa', 'Warteliste', 'Warteliste', SWPA_CAP, 'swpa-wait', 'swpa_admin_wait_page');
     add_submenu_page('swpa', 'E-Mails', 'E-Mails', SWPA_CAP, 'swpa-mail', 'swpa_admin_mail_page');
     add_submenu_page('swpa', 'Mail-Vorlagen', 'Mail-Vorlagen', SWPA_CAP, 'swpa-mailtpl', 'swpa_admin_mailtpl_page');
     add_submenu_page('swpa', 'Events', 'Events', SWPA_CAP, 'swpa-events', function () {

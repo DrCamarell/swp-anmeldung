@@ -107,6 +107,7 @@ function swpa_event_template(): array {
         'payments' => ['transfer', 'cash'],
         'cash_rule' => 'noshirt',   // free | noshirt (cash not with a shirt) | code (cash only with a code)
         'cash_codes' => [],
+        'type_caps' => [],   // max. active tickets per ticket type (type key => n), empty = unlimited
         'rank_fee' => 0,   // ranking fee for DDHF tournaments (0 = off), set per event
         'rank_mode' => 'each',
         'rank_de' => 'Ranglistenpauschale (DDHF)', 'rank_en' => 'Ranking fee (DDHF)',
@@ -402,6 +403,7 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'pay_days' => max(0, min(90, (int) ($raw['pay_days'] ?? 14))),
         'privacy_url' => esc_url_raw(wp_unslash((string) ($raw['privacy_url'] ?? ''))),
         'payments' => array_values(array_intersect(array_keys(SWPA_PAYMENTS), (array) ($raw['payments'] ?? []))),
+        'type_caps' => swpa_type_caps_clean($raw['type_caps'] ?? []),
         'cash_rule' => in_array($raw['cash_rule'] ?? '', ['free', 'noshirt', 'code'], true) ? (string) $raw['cash_rule'] : 'noshirt',
         'rank_fee' => round(max(0, min(100, (float) str_replace(',', '.', (string) ($raw['rank_fee'] ?? 0)))), 2),
         'rank_mode' => ($raw['rank_mode'] ?? '') === 'once' ? 'once' : 'each',

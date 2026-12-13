@@ -356,9 +356,15 @@ function swpa_reg_create(array $cfg, array $in, string $lang): array {
         foreach ($d['items'] as $k) {
             $it = swpa_item($cfg, $k);
             if ($it['cap'] > 0 && ($counts[$k] ?? 0) >= $it['cap']) {
-                return ['ok' => false, 'errors' => ['items' => swpa_t($lang,
+                return ['ok' => false, 'waitlist' => true, 'errors' => ['items' => swpa_t($lang,
                     "„{$it['de']}“ ist leider ausgebucht.", '"' . swpa_t('en', $it['de'], $it['en']) . '" is fully booked.')]];
             }
+        }
+        $ttype = $d['discount']['type'] ?? 'participant';
+        $tcap = swpa_type_cap($cfg, $ttype);
+        if ($tcap > 0 && (swpa_type_counts($cfg['id'])[$ttype] ?? 0) >= $tcap) {
+            return ['ok' => false, 'waitlist' => true, 'errors' => ['type' => swpa_t($lang,
+                'Für diese Ticketart sind leider alle Tickets vergeben.', 'All tickets of this type have been taken.')]];
         }
         $disc = $d['discount'];
         if ($disc && $disc['max'] > 0 && swpa_code_uses($cfg['id'], $disc['code']) >= $disc['max']) {
@@ -801,6 +807,7 @@ function swpa_event_purge(int $event_id): array {
     foreach (swpa_reg_ids($event_id) as $rid) {
         $n[swpa_reg_purge($rid)]++;
     }
+    swpa_wait_purge($event_id);
     $cfg = swpa_event_cfg($event_id);
     if ($cfg) {
         $cfg['purged'] = wp_date('Y-m-d');

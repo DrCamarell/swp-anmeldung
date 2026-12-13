@@ -261,6 +261,32 @@
       errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
+    var waitBox = form.querySelector('.swpa-wait');
+    if (waitBox) {
+      waitBox.querySelector('.swpa-wait-btn').addEventListener('click', function () {
+        var b = this, d = collect(), noteEl = waitBox.querySelector('[name="wait_note"]');
+        var miss = [];
+        if (!d.first || !d.last) miss.push(T('Bitte Vor- und Nachname oben eintragen.', 'Please enter your first and last name above.'));
+        if (!d.email || d.email.indexOf('@') < 1) miss.push(T('Bitte eine gültige E-Mail-Adresse oben eintragen.', 'Please enter a valid e-mail address above.'));
+        if (miss.length) { showErrors(miss); return; }
+        b.disabled = true;
+        fetch(waitBox.dataset.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+          body: JSON.stringify({ event: d.event, lang: d.lang, first: d.first, last: d.last, email: d.email, note: noteEl.value, website: d.website || '', page: location.href.split('#')[0] }) })
+          .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
+          .then(function (res) {
+            if (res && res.ok) {
+              form.hidden = true;
+              if (done) { done.textContent = res.message; done.hidden = false; done.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+              return;
+            }
+            var e = res && res.errors ? res.errors : null;
+            showErrors(e ? Object.keys(e).map(function (k) { return e[k]; }) : [T('Das hat nicht geklappt. Bitte später erneut versuchen.', 'That did not work. Please try again later.')]);
+          })
+          .catch(function () { showErrors([T('Keine Verbindung zum Server. Bitte erneut versuchen.', 'No connection to the server. Please try again.')]); })
+          .then(function () { b.disabled = false; });
+      });
+    }
+
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var errs = check();
@@ -299,6 +325,7 @@
             }
             return;
           }
+          if (res && res.waitlist && waitBox) { waitBox.hidden = false; }
           var e = res && res.errors ? res.errors : null;
           var list = e ? Object.keys(e).map(function (k) { return e[k]; })
                        : [res && res.message ? res.message : T('Das hat nicht geklappt. Bitte später erneut versuchen.', 'That did not work. Please try again later.')];

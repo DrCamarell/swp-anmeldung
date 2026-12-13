@@ -505,6 +505,11 @@ function swpa_admin_event_form(array $cfg): void {
     foreach (SWPA_PAYMENTS as $k => [$de]) {
         echo '<label style="margin-right:1.5em"><input type="checkbox" name="cfg[payments][]" value="' . esc_attr($k) . '"' . checked(in_array($k, $cfg['payments'], true), true, false) . '> ' . esc_html($de) . '</label>';
     }
+    echo '<p style="margin-top:.8em"><strong>Höchstzahl Tickets je Ticketart</strong> (0 = unbegrenzt; stornierte zählen nicht; ist die Zahl erreicht, kommt im Formular die Warteliste):<br>';
+    foreach (SWPA_TYPES as $k => $l) {
+        echo '<label style="display:inline-block;margin:.3em 1.2em .3em 0">' . esc_html($l) . ' <input type="number" min="0" style="width:5em" name="cfg[type_caps][' . esc_attr($k) . ']" value="' . (int) swpa_type_cap($cfg, $k) . '"></label>';
+    }
+    echo '<br><span class="description">Die Ticketart ergibt sich aus dem Rabattcode (Normalfall: Teilnehmer/in). Plätze je Turnier/Workshop stellst du bei den Positionen ein.</span></p>';
     $rule = swpa_cash_rule($cfg);
     echo '<p style="margin-top:.6em"><label>Barzahlung: <select name="cfg[cash_rule]">'
         . '<option value="free"' . selected($rule, 'free', false) . '>immer möglich</option>'

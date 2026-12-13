@@ -178,3 +178,7 @@ fieldset > .swpa-field.swpa-wide { margin-top: 1em; }
 .swpa-shirt-row-tds .swpa-shirt-head .swpa-field { max-width: 9em; }
 .swpa-shirt-row-tds .swpa-shirt-price { margin-left: auto; font-weight: 600; }
 .swpa-shirt-row-tds .tdss { margin: 0 auto; }
+
+.swpa-wait { margin: 1em 0; padding: .9em 1em; border: 2px solid var(--swpa-accent); border-radius: 8px; background: var(--swpa-light); }
+.swpa-wait[hidden] { display: none; }
+.swpa-wait-btn { background: var(--swpa-accent); color: #fff; border: 0; border-radius: 6px; padding: .55em 1.2em; font: inherit; font-weight: 600; cursor: pointer; }

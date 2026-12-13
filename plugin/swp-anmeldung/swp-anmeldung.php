@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SWP Anmeldung
  * Description: Anmeldung und Ticketverwaltung für Events der Schildwache Potsdam e.V. (Turniere, Workshops, Buffet, Leihwaffen, Rechnungen).
- * Version: 0.2.20
+ * Version: 0.2.21
  * Requires at least: 6.4
  * Requires PHP: 8.1
  * Author: Schildwache Potsdam e.V.
@@ -14,7 +14,7 @@
 
 defined('ABSPATH') || exit;
 
-const SWPA_VERSION = '0.2.20';
+const SWPA_VERSION = '0.2.21';
 define('SWPA_DIR', __DIR__);
 define('SWPA_URL', plugin_dir_url(__FILE__));
 
@@ -27,6 +27,7 @@ require_once SWPA_DIR . '/includes/form.php';
 require_once SWPA_DIR . '/includes/settings.php';
 require_once SWPA_DIR . '/includes/mailtpl.php';
 require_once SWPA_DIR . '/includes/tdsshirt.php';
+require_once SWPA_DIR . '/includes/waitlist.php';
 require_once SWPA_DIR . '/includes/updater.php';
 require_once SWPA_DIR . '/includes/cache.php';
 if (is_admin()) {

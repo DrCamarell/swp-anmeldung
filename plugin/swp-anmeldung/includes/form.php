@@ -240,6 +240,10 @@ function swpa_shortcode($atts): string {
 
     $out .= '<div class="swpa-total">' . $t('Summe', 'Total') . ': <strong data-total>' . esc_html(swpa_money(0, $lang)) . '</strong></div>'
         . '<div class="swpa-errors" role="alert"></div>'
+        . '<div class="swpa-wait" hidden data-endpoint="' . esc_url(rest_url('swpa/v1/waitlist')) . '"><p><strong>' . $t('Leider ausgebucht – du kannst dich auf die Warteliste setzen.', 'Sorry, fully booked – you can join the waiting list.') . '</strong> '
+        . $t('Wir nutzen deinen Namen und deine E-Mail-Adresse oben und schreiben dir, sobald ein Platz frei wird. Ein Platz ist bis dahin nicht reserviert.', 'We use the name and e-mail address entered above and will write to you when a place is free. No place is reserved until then.') . '</p>'
+        . '<label class="swpa-field"><span>' . $t('Wunsch / Hinweis (optional)', 'Wish / note (optional)') . '</span><input type="text" name="wait_note" maxlength="300" placeholder="' . $t('z. B. welches Turnier', 'e.g. which tournament') . '"></label>'
+        . '<button type="button" class="swpa-wait-btn">' . $t('Auf die Warteliste setzen', 'Join the waiting list') . '</button></div>'
         . '<button type="submit" class="swpa-submit">' . $t('Verbindlich anmelden', 'Register now') . '</button>'
         . '<p class="swpa-hint">* ' . $t('Pflichtfeld', 'required') . '</p>'
         . '</form><div class="swpa-done" hidden></div>';
