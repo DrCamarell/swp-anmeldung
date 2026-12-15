@@ -34,3 +34,9 @@
 .swpa-admin .swpa-preview { background: #fff; border: 1px solid #dcdcde; padding: 12px; white-space: pre-wrap; max-width: 760px; }
 .swpa-admin .swpa-rcpt { columns: 2; max-width: 900px; }
 .swpa-admin .swpa-test-tag { color: #fff; background: #b32d2e; font-size: 11px; padding: 0 4px; border-radius: 3px; }
+.swpa-admin .swpa-roles { max-width: 220px; }
+.swpa-admin .swpa-role { display: inline-block; margin: 1px 0; padding: 1px 7px; border-radius: 9px; font-size: 11px; white-space: nowrap; background: #f0f0f1; color: #3c434a; }
+.swpa-admin .swpa-role-kari { background: #e7f5ea; color: #1a7f37; font-weight: 600; }
+.swpa-admin .swpa-role-kari_maybe { background: #fcf0d3; color: #7a4d00; }
+.swpa-admin .swpa-role-instructor, .swpa-admin .swpa-role-orga, .swpa-admin .swpa-role-helper { background: #e5f0fa; color: #135e96; }
+.swpa-admin .swpa-role-edit { margin: 10px 0; }

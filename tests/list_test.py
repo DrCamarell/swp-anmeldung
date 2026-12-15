@@ -59,7 +59,7 @@ with sync_playwright() as p:
     page.goto(BASE)
     ok("all 4 registrations listed", sorted(order(page)) == sorted(ids), order(page))
     heads = page.locator("table.swpa-table thead th.swpa-sort").evaluate_all("hs => hs.map(h => h.dataset.col)")
-    ok("every column sortable incl. Angemeldet", heads == ["inv", "name", "club", "type", "pos", "amount", "pay", "paid", "status", "checkin", "date"], heads)
+    ok("every column sortable incl. Angemeldet", heads == ["inv", "name", "club", "type", "roles", "pos", "amount", "pay", "paid", "status", "checkin", "date"], heads)
     ok("registration date shown dd.mm.YYYY HH:MM", page.locator(f"tr[data-id='{ids['aepfel']}'] td.swpa-date").inner_text().strip() == "03.12.2025 09:30")
 
     # sorting

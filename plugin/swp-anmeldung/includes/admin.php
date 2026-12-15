@@ -102,6 +102,9 @@ function swpa_admin_filtered(array $cfg, array $f): array {
         if (($f['type'] ?? '') !== '' && $r['type'] !== $f['type']) {
             continue;
         }
+        if (($f['role'] ?? '') !== '' && !in_array($f['role'], swpa_reg_roles($cfg, $r), true)) {
+            continue;
+        }
         if (($f['item'] ?? '') !== '' && !in_array($f['item'], $r['data']['items'] ?? [], true)) {
             continue;
         }
@@ -129,13 +132,13 @@ function swpa_admin_filtered(array $cfg, array $f): array {
 
 function swpa_admin_filters_from_request(): array {
     $g = fn($k) => sanitize_text_field(wp_unslash((string) ($_REQUEST[$k] ?? '')));
-    return ['status' => $g('status') ?: 'registered', 'paid' => $g('paid'), 'type' => $g('type'), 'item' => $g('item'), 's' => $g('s'),
+    return ['status' => $g('status') ?: 'registered', 'paid' => $g('paid'), 'type' => $g('type'), 'role' => $g('role'), 'item' => $g('item'), 's' => $g('s'),
             'pay' => $g('pay'), 'checkin' => $g('checkin'), 'club' => trim($g('club'))];
 }
 
 /** Sortable columns of the ticket list (key => [label, sort type]); sorting happens client-side in admin.js. */
 const SWPA_LIST_COLS = [
-    'inv' => ['Rechnung', 'str'], 'name' => ['Name', 'str'], 'club' => ['Verein', 'str'], 'type' => ['Typ', 'str'],
+    'inv' => ['Rechnung', 'str'], 'name' => ['Name', 'str'], 'club' => ['Verein', 'str'], 'type' => ['Typ', 'str'], 'roles' => ['Rollen', 'str'],
     'pos' => ['Positionen', 'str'], 'amount' => ['Betrag', 'num'], 'pay' => ['Zahlung', 'str'], 'paid' => ['Bezahlt', 'num'],
     'status' => ['Status', 'str'], 'checkin' => ['Check-in', 'num'], 'date' => ['Angemeldet', 'num'],
 ];
@@ -195,6 +198,10 @@ function swpa_admin_list_page(): void {
     foreach (SWPA_TYPES as $k => $l) {
         echo '<option value="' . $k . '"' . selected($f['type'], $k, false) . '>' . esc_html($l) . '</option>';
     }
+    echo '</select><select name="role"><option value="">alle Rollen</option>';
+    foreach (SWPA_ROLES as $k => $l) {
+        echo '<option value="' . $k . '"' . selected($f['role'], $k, false) . '>' . esc_html($l) . '</option>';
+    }
     echo '</select><select name="item"><option value="">alle Positionen</option>';
     foreach ($cfg['items'] as $it) {
         echo '<option value="' . esc_attr($it['key']) . '"' . selected($f['item'], $it['key'], false) . '>' . esc_html(swpa_admin_item_label($cfg, $it)) . '</option>';
@@ -222,7 +229,15 @@ function swpa_admin_list_page(): void {
     echo '<input type="hidden" name="action" value="swpa_bulk"><input type="hidden" name="event" value="' . (int) $cfg['id'] . '">';
     echo '<div class="swpa-bulk"><select name="bulk"><option value="">Aktion für markierte …</option><option value="paid">als bezahlt markieren</option>'
         . '<option value="unpaid">als nicht bezahlt markieren</option><option value="cancel">stornieren</option><option value="restore">wieder aktivieren</option>'
-        . '<option value="mail">E-Mail schreiben</option><option value="delete">endgültig löschen</option></select> <button class="button swpa-bulk-go">Ausführen</button>'
+        . '<option value="mail">E-Mail schreiben</option><option value="delete">endgültig löschen</option>';
+    foreach (['roleadd_' => 'Rolle hinzufügen', 'roledel_' => 'Rolle entfernen'] as $prefix => $group) {
+        echo '<optgroup label="' . $group . '">';
+        foreach (swpa_roles_manual() as $k => $l) {
+            echo '<option value="' . $prefix . $k . '">' . ($prefix === 'roleadd_' ? '+ ' : '− ') . esc_html($l) . '</option>';
+        }
+        echo '</optgroup>';
+    }
+    echo '</select> <button class="button swpa-bulk-go">Ausführen</button>'
         . ' <span class="swpa-selcount">0 markiert</span></div>';
     echo '<table class="widefat striped swpa-table" data-orderby="' . esc_attr($orderby) . '" data-order="' . esc_attr($order) . '"><thead><tr><td class="check-column"><input type="checkbox" class="swpa-all"></td>';
     foreach (SWPA_LIST_COLS as $k => [$label, $type]) {
@@ -242,6 +257,7 @@ function swpa_admin_list_page(): void {
         $edit = swpa_admin_url('swpa-edit', ['id' => $r['id'], 'event' => $cfg['id']]);
         $name = ($d['last'] ?? '') . ', ' . ($d['first'] ?? '');
         $type = SWPA_TYPES[$r['type']] ?? $r['type'];
+        $roles = swpa_reg_roles($cfg, $r);
         $pay = ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung';
         $status = SWPA_STATUS[$r['status']] ?? $r['status'];
         $ts = strtotime($r['created']);
@@ -252,6 +268,7 @@ function swpa_admin_list_page(): void {
             . '<td' . $ds($name) . '><a href="' . esc_url($edit) . '"><strong>' . esc_html($name) . '</strong></a>' . (!empty($r['test']) ? ' <span class="swpa-test-tag">TEST</span>' : '') . '<br><small>' . esc_html($d['email'] ?? '') . '</small></td>'
             . '<td' . $ds($d['club'] ?? '') . '>' . esc_html($d['club'] ?? '') . '</td>'
             . '<td' . $ds($type) . '>' . esc_html($type) . '</td>'
+            . '<td class="swpa-roles"' . $ds(swpa_role_labels($roles)) . '>' . swpa_role_badges($cfg, $r, $roles) . '</td>'
             . '<td class="swpa-pos"' . $ds(implode(', ', $pos)) . '>' . esc_html(implode(', ', $pos)) . '</td>'
             . '<td class="num"' . $ds(round($r['total'], 2)) . '>' . esc_html(swpa_money($r['total'])) . '</td>'
             . '<td' . $ds($pay) . '>' . esc_html($pay) . '</td>'
@@ -264,7 +281,7 @@ function swpa_admin_list_page(): void {
             . ($r['invoice'] ? ' | <a href="' . esc_url(swpa_admin_pdf_url($r['id'])) . '">PDF</a>' : '') . '</td></tr>';
     }
     if (!$regs) {
-        echo '<tr><td colspan="13">Keine Anmeldungen.</td></tr>';
+        echo '<tr><td colspan="14">Keine Anmeldungen.</td></tr>';
     }
     echo '</tbody></table></form></div>';
 }
@@ -330,6 +347,13 @@ function swpa_admin_stats(array $cfg): void {
     }
     echo '</tbody></table></div>';
 
+    // roles (a person can have several), each linked to the filtered list
+    echo '<div class="swpa-card swpa-card-roles"><h3>Rollen</h3><table class="widefat"><tbody>';
+    foreach (SWPA_ROLES as $k => $l) {
+        echo '<tr><th><a href="' . esc_url(swpa_admin_url('swpa', ['event' => $cfg['id'], 'role' => $k])) . '">' . esc_html($l) . '</a></th><td>' . (int) ($st['roles'][$k] ?? 0) . '</td></tr>';
+    }
+    echo '</tbody></table></div>';
+
     // answers and consents
     echo '<div class="swpa-card"><h3>Fragen & Zustimmungen</h3><table class="widefat"><tbody>';
     foreach ($cfg['questions'] ?? [] as $q) {
@@ -382,7 +406,9 @@ add_action('admin_post_swpa_bulk', function () {
         wp_safe_redirect(swpa_admin_url('swpa-mail', ['event' => $event, 'ids' => implode(',', $ids)]));
         exit;
     }
+    $role = preg_match('/^role(add|del)_(\w+)$/', $bulk, $m) && isset(swpa_roles_manual()[$m[2]]) ? $m[2] : '';
     $n = 0;
+    $auto = 0;
     foreach ($ids as $id) {
         $r = swpa_reg_get($id);
         if (!$r || $r['event'] !== $event) {
@@ -390,6 +416,13 @@ add_action('admin_post_swpa_bulk', function () {
         }
         if ($bulk === 'delete') {
             $n += swpa_reg_delete($id) ? 1 : 0;
+            continue;
+        }
+        if ($role !== '') {
+            $new = $m[1] === 'add' ? array_merge($r['roles'], [$role]) : array_diff($r['roles'], [$role]);
+            swpa_reg_set_roles($id, $new);
+            $auto += $m[1] === 'del' && in_array($role, swpa_reg_roles_auto(swpa_event_cfg($event), $r), true) ? 1 : 0;
+            $n += in_array($role, $r['roles'], true) === ($m[1] === 'add') ? 0 : 1;
             continue;
         }
         match ($bulk) {
@@ -401,7 +434,11 @@ add_action('admin_post_swpa_bulk', function () {
         };
         $n++;
     }
-    wp_safe_redirect(add_query_arg('swpa_msg', $bulk === 'delete' ? "$n Anmeldungen endgültig gelöscht." : "$n Tickets geändert.", $back));
+    $msg = $bulk === 'delete' ? "$n Anmeldungen endgültig gelöscht." : "$n Tickets geändert.";
+    if ($auto) {
+        $msg .= " Bei $auto bleibt die Rolle, weil sie aus der Anmeldung kommt (Typ, Position oder Antwort).";
+    }
+    wp_safe_redirect(add_query_arg('swpa_msg', rawurlencode($msg), $back));
     exit;
 });
 
@@ -469,6 +506,13 @@ function swpa_admin_edit_page(): void {
         echo '<option value="' . $k . '"' . selected($reg['type'] ?? 'participant', $k, false) . '>' . esc_html($l) . '</option>';
     }
     echo '</select></label>';
+    $autoRoles = $reg ? swpa_reg_roles_auto($cfg, $reg) : [];
+    echo '<div class="swpa-role-edit"><strong>Rollen (mehrere möglich)</strong><input type="hidden" name="roles_form" value="1">';
+    foreach (swpa_roles_manual() as $k => $l) {
+        echo '<label class="swpa-inline"><input type="checkbox" name="roles[]" value="' . $k . '"' . checked(in_array($k, $reg['roles'] ?? [], true), true, false) . '> ' . esc_html($l) . '</label>';
+    }
+    echo '<p class="description">' . ($autoRoles ? 'Automatisch aus der Anmeldung: <strong>' . esc_html(swpa_role_labels($autoRoles)) . '</strong>. ' : '')
+        . 'Rollen ändern weder Preis noch Typ.</p></div>';
     echo '<label><span>Rabattcode (leer = keiner)</span><input type="text" name="code" value="' . esc_attr((string) ($d['discount']['code'] ?? '')) . '" style="text-transform:uppercase"></label>';
     echo '<label><span>Preis manuell (€, leer = automatisch)</span><input type="text" name="override" value="' . esc_attr((string) ($reg['override'] ?? '')) . '" placeholder="automatisch"></label>';
     echo '<label><span>Status</span><select name="status">';
@@ -710,7 +754,7 @@ add_action('admin_post_swpa_csv', function () {
     foreach ($cfg['consents'] as $c) {
         $head[] = 'Zustimmung: ' . mb_strimwidth($c['de'], 0, 40, '…');
     }
-    array_push($head, 'Shirts', 'Notfallkontakt', 'Notfalltelefon', 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache');
+    array_push($head, 'Shirts', 'Notfallkontakt', 'Notfalltelefon', 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache', 'Rollen');
     $rows = [$head];
     foreach (swpa_reg_ids($cfg['id']) as $id) {
         $r = swpa_reg_get($id);
@@ -730,7 +774,7 @@ add_action('admin_post_swpa_csv', function () {
         array_push($row, implode(' | ', array_map(fn($sh) => swpa_shirt_label($cfg, (array) $sh, 'de'), (array) ($d['shirts'] ?? []))),
                    $d['ec_name'] ?? '', $d['ec_phone'] ?? '', $d['discount']['code'] ?? '', ($d['payment'] ?? '') === 'cash' ? 'bar' : 'Überweisung', number_format($r['total'], 2, ',', ''),
                    $r['paid'] ? 'ja' : 'nein', $r['checkin'] ? 'ja' : 'nein', $d['bill_name'] ?? '', $d['bill_street'] ?? '',
-                   $d['bill_zip'] ?? '', $d['bill_city'] ?? '', $d['bill_country'] ?? '', $d['note'] ?? '', $r['admin_note'], $r['lang']);
+                   $d['bill_zip'] ?? '', $d['bill_city'] ?? '', $d['bill_country'] ?? '', $d['note'] ?? '', $r['admin_note'], $r['lang'], swpa_role_labels(swpa_reg_roles($cfg, $r)));
         $rows[] = $row;
     }
     nocache_headers();
@@ -916,7 +960,7 @@ function swpa_mail_presets(): array {
     return array_map(fn($t) => [$t['subject'], $t['body'], $t['attach']], swpa_mail_templates());
 }
 
-/** Recipients for the mail page: explicit ids or a filter ('all', 'unpaid', 'item:KEY', 'type:KEY'). */
+/** Recipients for the mail page: explicit ids or a filter ('all', 'unpaid', 'item:KEY', 'type:KEY', 'role:KEY'). */
 function swpa_mail_recipients(array $cfg, string $mode, array $ids): array {
     $out = [];
     foreach (swpa_reg_ids($cfg['id']) as $id) {
@@ -934,6 +978,7 @@ function swpa_mail_recipients(array $cfg, string $mode, array $ids): array {
             $mode === 'all' => true,
             $mode === 'unpaid' => !$r['paid'] && $r['total'] > 0,
             str_starts_with($mode, 'item:') => in_array(substr($mode, 5), $r['data']['items'] ?? [], true),
+            str_starts_with($mode, 'role:') => in_array(substr($mode, 5), swpa_reg_roles($cfg, $r), true),
             str_starts_with($mode, 'type:') => $r['type'] === substr($mode, 5),
             default => false,
         };
@@ -983,6 +1028,9 @@ function swpa_admin_mail_page(): void {
     }
     foreach (SWPA_TYPES as $k => $l) {
         $modes["type:$k"] = "Typ: $l";
+    }
+    foreach (SWPA_ROLES as $k => $l) {
+        $modes["role:$k"] = "Rolle: $l";
     }
     foreach ($cfg['items'] as $it) {
         $modes['item:' . $it['key']] = 'Position: ' . swpa_admin_item_label($cfg, $it);

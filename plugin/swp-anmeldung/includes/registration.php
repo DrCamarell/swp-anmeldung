@@ -326,6 +326,7 @@ function swpa_reg_get(int $id): ?array {
         'admin_note' => (string) get_post_meta($id, '_swpa_admin_note', true),
         'type' => get_post_meta($id, '_swpa_type', true) ?: 'participant',
         'override' => get_post_meta($id, '_swpa_override', true),
+        'roles' => (array) (get_post_meta($id, '_swpa_roles', true) ?: []),   // set by hand, see roles.php
         'mails' => get_post_meta($id, '_swpa_mails', true) ?: [],
         'test' => (bool) get_post_meta($id, '_swpa_test', true),
     ];
@@ -545,6 +546,9 @@ function swpa_reg_save_admin(array $cfg, int $id, array $in): array {
     update_post_meta($id, '_swpa_paid', !empty($in['paid']) ? 1 : 0);
     update_post_meta($id, '_swpa_checkin', !empty($in['checkin']) ? 1 : 0);
     update_post_meta($id, '_swpa_admin_note', mb_substr(sanitize_textarea_field((string) ($in['admin_note'] ?? '')), 0, 2000));
+    if (isset($in['roles_form'])) {   // only when the form had the role checkboxes
+        swpa_reg_set_roles($id, array_map('strval', array_filter((array) ($in['roles'] ?? []), 'is_scalar')));
+    }
     swpa_after_paid_change($id, $was_paid);
     if ($old && empty($in['no_mail'])) {
         $new = swpa_reg_get($id);
@@ -589,7 +593,7 @@ function swpa_reg_log_mail(int $id, string $subject): void {
 /** Statistics over the active (not cancelled) registrations of an event. */
 function swpa_event_stats(array $cfg): array {
     $st = ['regs' => 0, 'cancelled' => 0, 'items' => [], 'days' => [], 'types' => [], 'sum' => 0.0, 'paid' => 0.0, 'open' => 0.0,
-           'n_paid' => 0, 'n_open' => 0, 'payments' => [], 'answers' => [], 'consents' => []];
+           'n_paid' => 0, 'n_open' => 0, 'roles' => [], 'payments' => [], 'answers' => [], 'consents' => []];
     foreach (swpa_reg_ids($cfg['id']) as $id) {
         $r = swpa_reg_get($id);
         if ($r['status'] === 'cancelled') {
@@ -598,6 +602,9 @@ function swpa_event_stats(array $cfg): array {
         }
         $st['regs']++;
         $st['types'][$r['type']] = ($st['types'][$r['type']] ?? 0) + 1;
+        foreach (swpa_reg_roles($cfg, $r) as $k) {
+            $st['roles'][$k] = ($st['roles'][$k] ?? 0) + 1;
+        }
         $items = $r['data']['items'] ?? [];
         foreach ($items as $k) {
             $st['items'][$k] = ($st['items'][$k] ?? 0) + 1;
@@ -798,7 +805,7 @@ function swpa_reg_purge(int $id): string {
         return 'deleted';
     }
     update_post_meta($id, '_swpa_data', array_intersect_key($reg['data'], array_flip(SWPA_PURGE_KEEP)));
-    foreach (['_swpa_admin_note', '_swpa_mails', '_swpa_checkin'] as $k) {
+    foreach (['_swpa_admin_note', '_swpa_mails', '_swpa_checkin', '_swpa_roles'] as $k) {
         delete_post_meta($id, $k);
     }
     update_post_meta($id, '_swpa_purged', wp_date('Y-m-d'));
