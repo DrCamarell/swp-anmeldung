@@ -25,9 +25,9 @@ const SWPA_SETTING_FIELDS = [
     'footer_line' => ['Fußzeile: Zeile darunter (z.B. Registereintrag)', 'text'],
     'img_footer' => ['Fußzeile: Logoleiste als ein Bild (volle Breite; optional)', 'media'],
     'notify'   => ['Benachrichtigung bei neuer Anmeldung und Erinnerung an die Löschfrist an', 'email'],
-    'reply_to' => ['Antwortadresse für Teilnehmer-Mails (leer = Absenderadresse)', 'email'],
-    'from_email' => ['Absenderadresse für Teilnehmer-Mails (Postfach der eigenen Domain, z.B. events@schildwache-potsdam.de; leer = WordPress-Standard)', 'email'],
-    'from_name' => ['Absendername für Teilnehmer-Mails (leer = Rechnungssteller)', 'text'],
+    'reply_to' => ['Antwortadresse für Teilnehmer*innen-Mails (leer = Absenderadresse)', 'email'],
+    'from_email' => ['Absenderadresse für Teilnehmer*innen-Mails (Postfach der eigenen Domain, z.B. events@schildwache-potsdam.de; leer = WordPress-Standard)', 'email'],
+    'from_name' => ['Absendername für Teilnehmer*innen-Mails (leer = Rechnungssteller)', 'text'],
     'signature' => ['Gruß / Unterschrift unter allen Mails ({signatur})', 'text'],
 ];
 

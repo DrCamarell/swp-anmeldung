@@ -332,7 +332,7 @@ function swpa_invoice_render(array $c): string {
     $pdf->MultiCell(0, 5, $t("für die Anmeldung zur Veranstaltung „{$c['event']}“ stellen wir Ihnen folgende Posten in Rechnung:",
                              "for the registration for the event “{$c['event']}” we invoice the following items:"));
     $pdf->SetFont($F, 'I', 10);
-    $pdf->MultiCell(0, 5, $t('Teilnehmer/in', 'Participant') . ': ' . $x($c['participant']));
+    $pdf->MultiCell(0, 5, $t('Teilnehmer*in', 'Participant') . ': ' . $x($c['participant']));
     $pdf->Ln(3);
 
     // items table

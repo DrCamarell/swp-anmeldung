@@ -24,7 +24,7 @@ foreach (get_posts(['post_type' => 'page', 'name' => 'consent-test-seite', 'post
 $c = swpa_event_template(); $c['slug'] = 'consent-test'; $c['title_de'] = 'Consent-Event'; $c['active'] = true; $c['force_open'] = true;
 $id = swpa_event_store(0, $c); $c = swpa_event_cfg($id); $k = [];
 foreach ($c['items'] as $it) { if (str_starts_with($it['de'], 'Rapier Offen')) $k['rapier'] = $it['key']; if (str_starts_with($it['de'], 'Seitschwert Anfänger')) $k['beg'] = $it['key'];
-  if (str_starts_with($it['de'], 'Spada a la')) $k['bol'] = $it['key']; if (str_starts_with($it['de'], 'Besucher/in Samstag')) $k['vis'] = $it['key']; if (str_starts_with($it['de'], 'Workshop 1')) $k['ws'] = $it['key']; }
+  if (str_starts_with($it['de'], 'Spada a la')) $k['bol'] = $it['key']; if (str_starts_with($it['de'], 'Besucher*in Samstag')) $k['vis'] = $it['key']; if (str_starts_with($it['de'], 'Workshop 1')) $k['ws'] = $it['key']; }
 $page = wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Consent-Test', 'post_name' => 'consent-test-seite', 'post_content' => '[swp_anmeldung event="consent-test" lang="de"]']);
 echo json_encode(['id' => $id, 'k' => $k, 'url' => get_permalink($page)]);""")
     eid, k = s["id"], s["k"]

@@ -7,10 +7,10 @@ defined('ABSPATH') || exit;
 const SWPA_ROLES = [
     'kari_maybe' => 'KaRi möglich',
     'kari'       => 'KaRi bestätigt',
-    'instructor' => 'Instruktor/in',
+    'instructor' => 'Instruktor*in',
     'orga'       => 'Orga',
-    'helper'     => 'Helfer/in',
-    'visitor'    => 'Besucher/in',
+    'helper'     => 'Helfer*in',
+    'visitor'    => 'Besucher*in',
     'tournament' => 'Turnier',
     'workshop'   => 'Workshop',
 ];

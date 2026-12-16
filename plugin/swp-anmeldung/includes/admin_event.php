@@ -481,7 +481,7 @@ function swpa_admin_event_form(array $cfg): void {
         . '<tr><th>Anmeldung aktiv</th><td><label>' . $chk('cfg[active]', $cfg['active']) . ' Formular ist (im Anmeldezeitraum) für alle sichtbar</label>'
         . '<p class="description">Inaktiv sehen nur Admins das Formular (Vorschau, Testanmeldungen möglich).</p>'
         . '<label>' . $chk('cfg[force_open]', $cfg['force_open'] ?? false) . ' Anmeldezeitraum ignorieren – Anmeldung sofort offen (solange aktiv)</label><br>'
-        . '<label>' . $chk('cfg[test]', $cfg['test'] ?? false) . ' Testmodus – nur eingeloggte Admins sehen das Formular und können es absenden; ihre Anmeldungen sind als Test markiert (Rechnungsnummern TEST-…, „TESTLAUF“ auf Rechnung und in Mails). Besucher sehen den normalen Stand (z.B. „Die Anmeldung öffnet am …“).</label></td></tr>'
+        . '<label>' . $chk('cfg[test]', $cfg['test'] ?? false) . ' Testmodus – nur eingeloggte Admins sehen das Formular und können es absenden; ihre Anmeldungen sind als Test markiert (Rechnungsnummern TEST-…, „TESTLAUF“ auf Rechnung und in Mails). Besucher*innen sehen den normalen Stand (z.B. „Die Anmeldung öffnet am …“).</label></td></tr>'
         . '<tr><th>Anmeldezeitraum</th><td>von <input type="datetime-local" name="cfg[open]" value="' . $v('open') . '"> bis <input type="datetime-local" name="cfg[close]" value="' . $v('close') . '">'
         . '<p class="description">Zeitzone der Website (' . esc_html(wp_timezone_string()) . '). Leer = ohne Grenze.</p></td></tr>'
         . '<tr><th>Letzter Eventtag</th><td><input type="date" name="cfg[end]" value="' . $v('end') . '">'
@@ -500,7 +500,7 @@ function swpa_admin_event_form(array $cfg): void {
         . '<div class="swpa-two"><label>Hinweistext im Formular Deutsch<textarea name="cfg[rank_help_de]" rows="3">' . esc_textarea($cfg['rank_help_de'] ?? '') . '</textarea></label>'
         . '<label>Englisch<textarea name="cfg[rank_help_en]" rows="3">' . esc_textarea($cfg['rank_help_en'] ?? '') . '</textarea></label></div></td></tr>'
         . '<tr><th>Notfallkontakt</th><td><label>' . $chk('cfg[emergency]', swpa_event_emergency($cfg)) . ' Name und Telefonnummer abfragen</label> &nbsp; <label>' . $chk('cfg[emergency_optional]', swpa_emergency_optional($cfg)) . ' freiwillig (darf leer bleiben)</label>'
-        . '<p class="description">Wird abgefragt, sobald ein Turnier oder Workshop gewählt ist (Pflicht, wenn „freiwillig“ aus ist; sonst müssen bei einer Eingabe Name und Telefon beide stimmen); Besucher/innen werden nicht gefragt. Steht im Ticket und im CSV-Export, nicht in den E-Mails.</p></td></tr>'
+        . '<p class="description">Wird abgefragt, sobald ein Turnier oder Workshop gewählt ist (Pflicht, wenn „freiwillig“ aus ist; sonst müssen bei einer Eingabe Name und Telefon beide stimmen); Besucher*innen werden nicht gefragt. Steht im Ticket und im CSV-Export, nicht in den E-Mails.</p></td></tr>'
         . '<tr><th>Zahlungsarten</th><td>';
     foreach (SWPA_PAYMENTS as $k => [$de]) {
         echo '<label style="margin-right:1.5em"><input type="checkbox" name="cfg[payments][]" value="' . esc_attr($k) . '"' . checked(in_array($k, $cfg['payments'], true), true, false) . '> ' . esc_html($de) . '</label>';
@@ -509,7 +509,7 @@ function swpa_admin_event_form(array $cfg): void {
     foreach (SWPA_TYPES as $k => $l) {
         echo '<label style="display:inline-block;margin:.3em 1.2em .3em 0">' . esc_html($l) . ' <input type="number" min="0" style="width:5em" name="cfg[type_caps][' . esc_attr($k) . ']" value="' . (int) swpa_type_cap($cfg, $k) . '"></label>';
     }
-    echo '<br><span class="description">Die Ticketart ergibt sich aus dem Rabattcode (Normalfall: Teilnehmer/in). Plätze je Turnier/Workshop stellst du bei den Positionen ein.</span></p>';
+    echo '<br><span class="description">Die Ticketart ergibt sich aus dem Rabattcode (Normalfall: Teilnehmer*in). Plätze je Turnier/Workshop stellst du bei den Positionen ein.</span></p>';
     $rule = swpa_cash_rule($cfg);
     echo '<p style="margin-top:.6em"><label>Barzahlung: <select name="cfg[cash_rule]">'
         . '<option value="free"' . selected($rule, 'free', false) . '>immer möglich</option>'
@@ -555,7 +555,7 @@ function swpa_admin_event_form(array $cfg): void {
         }
         return $h . '</select>';
     };
-    swpa_admin_repeater('items', 'Positionen (Turniere, Workshops, Buffet, Leihwaffen, Besucher)', [
+    swpa_admin_repeater('items', 'Positionen (Turniere, Workshops, Buffet, Leihwaffen, Besucher*innen)', [
         ['Art', fn($r, $p) => $hid($r, $p) . $groupSel($r, $p)],
         ['Tag', $daySel],
         ['Deutsch', fn($r, $p) => $in("{$p}[de]", $r['de'] ?? '')],
@@ -605,7 +605,7 @@ function swpa_admin_event_form(array $cfg): void {
             }
             return $h . '</span>';
         }],
-        ['erlässt Rangl.-Pauschale', fn($r, $p) => '<span title="Mit diesem Code entfällt die Ranglistenpauschale (z.B. Freitickets, Orga, Helfer)">' . $chk("{$p}[rank_waive]", $r['rank_waive'] ?? false) . '</span>'],
+        ['erlässt Rangl.-Pauschale', fn($r, $p) => '<span title="Mit diesem Code entfällt die Ranglistenpauschale (z.B. Freitickets, Orga, Helfer*innen)">' . $chk("{$p}[rank_waive]", $r['rank_waive'] ?? false) . '</span>'],
         ['Ticketart', $typeSel],
         ['max. Nutzungen', fn($r, $p) => '<input type="number" min="0" class="swpa-num" name="' . $p . '[max]" value="' . (int) ($r['max'] ?? 0) . '" title="0 = unbegrenzt">'],
     ], $cfg['codes'] ?? [], ['key' => '', 'code' => '', 'label' => '', 'pct' => 0, 'amount' => 0, 'fixed' => '', 'extras' => [], 'rank_waive' => false, 'type' => 'participant', 'max' => 0],
@@ -700,7 +700,7 @@ function swpa_admin_event_shirt_section(array $cfg, callable $in, callable $hid,
     };
     echo '<h2 id="swpa-shirt">Event-Shirt (optional)</h2><table class="form-table"><tbody>'
         . '<tr><th>Shirt anbieten</th><td><label>' . $chk('cfg[shirt][on]', $s['on']) . ' Im Formular Shirts zum Bestellen anbieten</label>'
-        . '<p class="description">Mehrere Shirts pro Anmeldung möglich, jedes mit Schnitt, Größe und optionalem Text hinten. Shirts werden nur rabattiert, wenn ein Rabattcode „Rabatt auch auf: Shirts“ hat; sonst zahlen auch Freitickets (Orga, Helfer) sie. '
+        . '<p class="description">Mehrere Shirts pro Anmeldung möglich, jedes mit Schnitt, Größe und optionalem Text hinten. Shirts werden nur rabattiert, wenn ein Rabattcode „Rabatt auch auf: Shirts“ hat; sonst zahlen auch Freitickets (Orga, Helfer*innen) sie. '
         . 'Übersicht für die Sammelbestellung: Anmeldungen → Shirts.</p></td></tr>'
         . '<tr><th>Shirt-Art</th><td><select name="cfg[shirt][module]"><option value="tds"' . selected($s['module'], 'tds', false) . '>TdS-Eventshirt (Unisex Navy, Fechterpaar + Spruch + Name wählen)</option>'
         . '<option value="" ' . selected($s['module'], '', false) . '>Allgemein (Schnitt, Größe, freier Text hinten)</option></select>'

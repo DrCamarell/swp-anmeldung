@@ -76,7 +76,7 @@ function swpa_shortcode($atts): string {
     }
 
     // person
-    $out .= '<fieldset><legend>' . $t('Teilnehmer/in', 'Participant') . '</legend><div class="swpa-grid">'
+    $out .= '<fieldset><legend>' . $t('Teilnehmer*in', 'Participant') . '</legend><div class="swpa-grid">'
         . $f('first', $t('Vorname', 'First name'), 'text', true, 'autocomplete="given-name"')
         . $f('last', $t('Nachname', 'Last name'), 'text', true, 'autocomplete="family-name"')
         . $f('email', $t('E-Mail', 'E-mail'), 'email', true, 'autocomplete="email"')
@@ -110,7 +110,7 @@ function swpa_shortcode($atts): string {
             : (swpa_workshop_pct($cfg) < 100 ? esc_html(swpa_t($lang, 'Nur Workshop (ohne Turnier): ', 'Workshop only (no tournament): ')
                 . rtrim(rtrim(number_format(swpa_workshop_pct($cfg), 1, $lang === 'en' ? '.' : ',', ''), '0'), '.,') . ' % '
                 . swpa_t($lang, 'davon', 'of that')) . '. ' : ''))
-            . $t('Besucher/innen zahlen nichts.', 'Spectators are free.') . '</p>';
+            . $t('Besucher*innen zahlen nichts.', 'Spectators are free.') . '</p>';
     }
     if ((float) ($cfg['rank_fee'] ?? 0) > 0) {
         $rh = trim(swpa_t($lang, $cfg['rank_help_de'] ?? '', ($cfg['rank_help_en'] ?? '') ?: ($cfg['rank_help_de'] ?? '')));
@@ -213,7 +213,7 @@ function swpa_shortcode($atts): string {
     }
     if (!empty($cfg['codes'])) {
         $out .= $f('code', $t('Rabattcode (optional)', 'Discount code (optional)'), 'text', false, 'maxlength="32" autocomplete="off" class="swpa-code"',
-            $t('Auch für Kampfrichter-, Orga- und Instruktor-Tickets. Wenn du keinen Code hast, sprich bitte vorher mit dem Event-Team. Der Rabatt wird beim Absenden geprüft und in Bestätigung und Rechnung abgezogen.',
+            $t('Auch für Kampfrichter*innen-, Orga- und Instruktor*innen-Tickets. Wenn du keinen Code hast, sprich bitte vorher mit dem Event-Team. Der Rabatt wird beim Absenden geprüft und in Bestätigung und Rechnung abgezogen.',
                'Also for judge, organiser and instructor tickets. If you do not have a code, please talk to the event team first. The discount is checked on submission and deducted in the confirmation and invoice.'));
     }
     $out .= '<label class="swpa-field swpa-wide"><span>' . $t('Anmerkung (optional)', 'Note (optional)') . '</span><textarea name="note" rows="3" maxlength="1000"></textarea></label>';

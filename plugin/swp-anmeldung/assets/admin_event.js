@@ -32,7 +32,7 @@
       return;
     }
     if (t.classList.contains('swpa-mode') && t.getAttribute('data-mode') === 'test') {
-      if (!window.confirm('Testmodus einschalten? Nur eingeloggte Admins sehen dann das Formular; ihre Anmeldungen werden als TESTLAUF markiert (eigene Rechnungsnummern TEST-…). Besucher sehen den normalen Stand nach Anmeldezeitraum.')) ev.preventDefault();
+      if (!window.confirm('Testmodus einschalten? Nur eingeloggte Admins sehen dann das Formular; ihre Anmeldungen werden als TESTLAUF markiert (eigene Rechnungsnummern TEST-…). Besucher*innen sehen den normalen Stand nach Anmeldezeitraum.')) ev.preventDefault();
     }
     if (t.classList.contains('swpa-deltests')) {
       if (!window.confirm(t.getAttribute('data-n') + ' Testanmeldungen endgültig löschen?')) ev.preventDefault();

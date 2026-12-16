@@ -42,10 +42,10 @@ const SWPA_PAYMENTS = [
 
 /** Ticket types. Only 'participant' can be booked in the public form; the others are created in the backend and are free unless a price is set. */
 const SWPA_TYPES = [
-    'participant' => 'Teilnehmer/in',
-    'instructor'  => 'Instruktor/in',
+    'participant' => 'Teilnehmer*in',
+    'instructor'  => 'Instruktor*in',
     'orga'        => 'Orga',
-    'helper'      => 'Helfer/in / Kampfrichter/in',
+    'helper'      => 'Helfer*in / Kampfrichter*in',
 ];
 
 const SWPA_STATUS = [

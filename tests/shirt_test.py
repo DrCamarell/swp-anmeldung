@@ -100,7 +100,7 @@ echo json_encode(['total' => $reg['total'], 'lines' => swpa_reg_lines($c, $reg),
     html = php("echo do_shortcode('[swp_anmeldung event=\"shirt-test\" lang=\"de\"]');")
     ok("form has shirt section with mockup", "swpa-shirts" in html and "swpa-mockup-back" in html and "swpa-print" in html)
     ok("beginner item shows requirement hint", "weniger als 2 Jahre Fechterfahrung" in html)
-    ok("discount field hint (judge/orga/instructor, ask the team)", "Kampfrichter-, Orga- und Instruktor-Tickets" in html)
+    ok("discount field hint (judge/orga/instructor, ask the team)", "Kampfrichter*innen-, Orga- und Instruktor*innen-Tickets" in html)
 
     # browser: add shirts, live preview, total, submit
     with sync_playwright() as p:

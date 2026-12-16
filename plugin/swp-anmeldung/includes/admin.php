@@ -1021,7 +1021,7 @@ function swpa_admin_mail_page(): void {
     echo '<form method="post" action="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id']])) . '" class="swpa-mail">';
     wp_nonce_field('swpa_mail');
     echo '<input type="hidden" name="ids" value="' . esc_attr(implode(',', $ids)) . '">';
-    echo '<label><span>Empfänger</span><select name="mode">';
+    echo '<label><span>Empfänger*innen</span><select name="mode">';
     $modes = ['all' => 'alle aktiven Tickets', 'unpaid' => 'alle unbezahlten'];
     if ($ids) {
         $modes = ['ids' => count($ids) . ' ausgewählte Tickets'] + $modes;
@@ -1043,14 +1043,14 @@ function swpa_admin_mail_page(): void {
     echo '<label><span>Text</span><textarea name="body" rows="14" required>' . esc_textarea($body) . '</textarea></label>';
     echo '<p class="description">Platzhalter: {vorname} {nachname} {betrag} {rechnung} {event}. Jede Person bekommt eine eigene E-Mail.</p>';
     echo '<label class="swpa-inline"><input type="checkbox" name="attach" value="1"' . checked($attach, true, false) . '> Rechnung als PDF anhängen (wenn vorhanden)</label>';
-    echo '<p><button class="button" name="preview" value="1">Empfänger anzeigen</button> ';
+    echo '<p><button class="button" name="preview" value="1">Empfänger*innen anzeigen</button> ';
     if ($preview && $rcpt) {
         echo '<button class="button button-primary" formaction="' . esc_url(admin_url('admin-post.php')) . '" name="action" value="swpa_mail_send" '
             . 'onclick="return confirm(\'E-Mail an ' . count($rcpt) . ' Personen senden?\')">An ' . count($rcpt) . ' Personen senden</button>';
     }
     echo '</p><input type="hidden" name="event" value="' . (int) $cfg['id'] . '"></form>';
     if ($preview) {
-        echo '<h3>' . count($rcpt) . ' Empfänger</h3><ul class="swpa-rcpt">';
+        echo '<h3>' . count($rcpt) . ' Empfänger*innen</h3><ul class="swpa-rcpt">';
         foreach ($rcpt as $r) {
             echo '<li>' . esc_html("{$r['data']['first']} {$r['data']['last']} <{$r['data']['email']}>") . '</li>';
         }

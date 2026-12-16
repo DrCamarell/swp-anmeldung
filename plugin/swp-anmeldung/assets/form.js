@@ -266,7 +266,7 @@
       var main = items.some(function (cb) {
         return cb.checked && ['tournament', 'workshop', 'other'].indexOf(cb.dataset.group) >= 0;
       });
-      if (!main) errs.unshift(T('Bitte mindestens ein Turnier, einen Workshop oder ein Besucherticket wählen.',
+      if (!main) errs.unshift(T('Bitte mindestens ein Turnier, einen Workshop oder ein Besucher*innenticket wählen.',
                                 'Please choose at least one tournament, workshop or spectator ticket.'));
       return errs;
     }

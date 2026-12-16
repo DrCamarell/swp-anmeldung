@@ -115,7 +115,7 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
         }
     }
     if (!$main) {
-        $e['items'] = $t('Bitte mindestens ein Turnier, einen Workshop oder ein Besucherticket wählen.',
+        $e['items'] = $t('Bitte mindestens ein Turnier, einen Workshop oder ein Besucher*innenticket wählen.',
                          'Please choose at least one tournament, workshop or spectator ticket.');
     }
     foreach ($d['items'] as $k) {
