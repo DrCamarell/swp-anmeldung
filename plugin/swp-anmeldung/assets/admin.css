@@ -40,3 +40,5 @@
 .swpa-admin .swpa-role-kari_maybe { background: #fcf0d3; color: #7a4d00; }
 .swpa-admin .swpa-role-instructor, .swpa-admin .swpa-role-orga, .swpa-admin .swpa-role-helper { background: #e5f0fa; color: #135e96; }
 .swpa-admin .swpa-role-edit { margin: 10px 0; }
+.swpa-piranha input.swpa-missing{border-color:#d63638;background:#fcf0f1}
+.swpa-piranha table input[type=text]{width:100%}
