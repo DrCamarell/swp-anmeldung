@@ -42,3 +42,13 @@
 .swpa-admin .swpa-role-edit { margin: 10px 0; }
 .swpa-piranha input.swpa-missing{border-color:#d63638;background:#fcf0f1}
 .swpa-piranha table input[type=text]{width:100%}
+.swpa-admin .swpa-card-capacity { flex-basis: 100%; }
+.swpa-admin .swpa-card-capacity th { width: 35%; }
+.swpa-admin .swpa-bar-cell { width: 45%; vertical-align: middle; }
+.swpa-admin .swpa-bar-num { white-space: nowrap; }
+.swpa-admin .swpa-bar { height: 14px; background: #f0f0f1; border: 1px solid #dcdcde; border-radius: 7px; overflow: hidden; }
+.swpa-admin .swpa-bar span { display: block; height: 100%; border-radius: 7px 0 0 7px; }
+.swpa-admin .swpa-bar-green span { background: #00a32a; }
+.swpa-admin .swpa-bar-yellow span { background: #dba617; }
+.swpa-admin .swpa-bar-red span { background: #d63638; }
+.swpa-admin .swpa-over { color: #d63638; }

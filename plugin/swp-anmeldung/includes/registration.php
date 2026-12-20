@@ -590,6 +590,12 @@ function swpa_reg_log_mail(int $id, string $subject): void {
     update_post_meta($id, '_swpa_mails', array_slice($log, -50));
 }
 
+/** Traffic-light level of a fill ratio: green below 70 %, yellow below 90 %, red from 90 %. */
+function swpa_capacity_level(int $n, int $cap): string {
+    $pct = $cap > 0 ? $n / $cap * 100 : 0;
+    return $pct >= 90 ? 'red' : ($pct >= 70 ? 'yellow' : 'green');
+}
+
 /** Statistics over the active (not cancelled) registrations of an event. */
 function swpa_event_stats(array $cfg): array {
     $st = ['regs' => 0, 'cancelled' => 0, 'items' => [], 'days' => [], 'types' => [], 'sum' => 0.0, 'paid' => 0.0, 'open' => 0.0,

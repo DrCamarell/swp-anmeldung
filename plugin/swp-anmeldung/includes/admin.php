@@ -300,6 +300,36 @@ function swpa_admin_toggle(array $r, string $flag): string {
         . '" data-nonce="' . esc_attr(wp_create_nonce('swpa_toggle_' . $r['id'])) . '">' . ($on ? '✔ ja' : '✘ nein') . '</a>';
 }
 
+/** Card with a progress bar per limited item and ticket type (unlimited ones are left out). */
+function swpa_admin_capacity_card(array $cfg, array $st): void {
+    $rows = [];
+    foreach (SWPA_TYPES as $k => $l) {
+        $cap = swpa_type_cap($cfg, $k);
+        if ($cap > 0) {
+            $rows[] = ['Ticketart: ' . $l, (int) ($st['types'][$k] ?? 0), $cap];
+        }
+    }
+    foreach (SWPA_GROUPS as $g => $gl) {
+        foreach ($cfg['items'] as $it) {
+            if ($it['group'] === $g && (int) $it['cap'] > 0) {
+                $rows[] = [$gl[0] . ': ' . swpa_admin_item_label($cfg, $it), (int) ($st['items'][$it['key']] ?? 0), (int) $it['cap']];
+            }
+        }
+    }
+    if (!$rows) {
+        return;
+    }
+    echo '<div class="swpa-card swpa-card-capacity"><h3>Belegung</h3><table class="widefat"><tbody>';
+    foreach ($rows as [$label, $n, $cap]) {
+        $pct = (int) round($n / $cap * 100);
+        $lvl = swpa_capacity_level($n, $cap);
+        echo '<tr><th>' . esc_html($label) . '</th><td class="swpa-bar-cell"><div class="swpa-bar swpa-bar-' . $lvl . '" role="progressbar" aria-valuemin="0" aria-valuemax="' . $cap
+            . '" aria-valuenow="' . $n . '"><span style="width:' . min(100, $pct) . '%"></span></div></td><td class="swpa-bar-num">' . $n . ' / ' . $cap
+            . ' <small>(' . $pct . ' %)</small>' . ($n > $cap ? ' <strong class="swpa-over">überbucht</strong>' : '') . '</td></tr>';
+    }
+    echo '</tbody></table><p class="description">Grün unter 70 %, gelb ab 70 %, rot ab 90 %. Positionen ohne Platzgrenze sind nicht aufgeführt.</p></div>';
+}
+
 function swpa_admin_stats(array $cfg): void {
     $st = swpa_event_stats($cfg);
     $cell = function (array $it) use ($st) {
@@ -307,6 +337,7 @@ function swpa_admin_stats(array $cfg): void {
         return $n . ($it['cap'] > 0 ? ' / ' . $it['cap'] : '');
     };
     echo '<div class="swpa-stats">';
+    swpa_admin_capacity_card($cfg, $st);
     // per day
     $days = $cfg['days'];
     $days[] = ['key' => '', 'de' => 'ohne Tag'];

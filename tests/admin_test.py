@@ -46,6 +46,30 @@ with sync_playwright() as p:
     ok("overview lists registrations", page.locator("table").count() >= 1 and "TST" in page.content())
     page.screenshot(path=str(SHOTS / "admin_overview.png"), full_page=True)
 
+    # capacity card: traffic light thresholds and one bar per limited item/type
+    lv = php_json("echo json_encode([swpa_capacity_level(0, 10), swpa_capacity_level(6, 10), swpa_capacity_level(7, 10), swpa_capacity_level(8, 10), swpa_capacity_level(9, 10), swpa_capacity_level(12, 10)]);")
+    ok("capacity levels green/yellow/red", lv == ["green", "green", "yellow", "yellow", "red", "red"], lv)
+    n_lim = php_json(f"$c = swpa_event_cfg({EID}); echo json_encode([count(array_filter($c['items'], fn($i) => (int) $i['cap'] > 0)) + count(array_filter(array_keys(SWPA_TYPES), fn($k) => swpa_type_cap($c, $k) > 0))]);")[0]
+    bars = page.locator(".swpa-card-capacity .swpa-bar").count()
+    ok("capacity card has one bar per limited position", bars == n_lim, f"{bars} bars, {n_lim} limited")
+    # temporarily limit two items and a ticket type (one full, others roomy), check colours, then restore the config
+    php(f"""$id = {EID}; $raw = get_post_meta($id, '_swpa_cfg', true); update_option('swpa_test_cfg_backup', $raw);
+$st = swpa_event_stats(swpa_event_cfg($id)); $c = $raw;
+$c['items'][0]['cap'] = max(1, $st['items'][$c['items'][0]['key']] ?? 0);
+$c['items'][1]['cap'] = 1000;
+$c['type_caps'] = ['participant' => 1000];
+update_post_meta($id, '_swpa_cfg', $c);""")
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa&event={EID}")
+    no_php_error(page, "overview with capacities")
+    card = page.locator(".swpa-card-capacity")
+    ok("capacity card shows 3 bars", card.locator(".swpa-bar").count() == 3, card.locator(".swpa-bar").count())
+    ok("full item is red", card.locator(".swpa-bar-red").count() >= 1)
+    ok("roomy items are green", card.locator(".swpa-bar-green").count() >= 2)
+    ok("type bar labelled", "Ticketart: " in card.inner_text())
+    card.screenshot(path=str(SHOTS / "admin_capacity.png"))
+    php(f"update_post_meta({EID}, '_swpa_cfg', get_option('swpa_test_cfg_backup')); delete_option('swpa_test_cfg_backup');")
+    page.goto(f"{URL}/wp-admin/admin.php?page=swpa&event={EID}")
+
     # toggle paid via AJAX on first row
     reg_ids = php_json(f"echo json_encode(array_values(array_filter(swpa_reg_ids({EID}), fn($i) => swpa_reg_get($i)['status'] === 'registered' && swpa_reg_get($i)['total'] > 0)));")
     rid = reg_ids[0]
