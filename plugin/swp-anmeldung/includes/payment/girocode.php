@@ -19,7 +19,10 @@ function swpa_pay_open_cents(array $reg): int {
     if (!empty($reg['paid']) || ($reg['status'] ?? 'registered') === 'cancelled') {
         return 0;
     }
-    return max(0, (int) round((float) ($reg['total'] ?? 0) * 100));
+    $total = max(0, (int) round((float) ($reg['total'] ?? 0) * 100));
+    $id = (int) ($reg['id'] ?? 0);
+    $alloc = $id && function_exists('swpa_pay_alloc_sums') ? (swpa_pay_alloc_sums([$id])[$id] ?? 0) : 0;   // partial bank payments
+    return max(0, $total - $alloc);
 }
 
 /**

@@ -52,3 +52,33 @@
 .swpa-admin .swpa-bar-yellow span { background: #dba617; }
 .swpa-admin .swpa-bar-red span { background: #d63638; }
 .swpa-admin .swpa-over { color: #d63638; }
+
+/* Zahlungsabgleich */
+.swpa-pay-upload { background: #fff; border: 1px solid #c3c4c7; padding: 12px 14px; margin: 12px 0; }
+.swpa-pay-upload .description { margin-top: 6px; }
+.swpa-pay-table td { vertical-align: top; }
+.swpa-pay-table .swpa-purpose { max-width: 280px; overflow-wrap: anywhere; }
+.swpa-pay-table .swpa-iban { color: #50575e; }
+.swpa-pay-actions { white-space: nowrap; }
+.swpa-pay-actions .button, .swpa-pay-actions .button-link { margin: 0 4px 4px 0; }
+.swpa-inline-form { display: inline; }
+.swpa-reason { margin-top: 4px; color: #1d2327; }
+.swpa-note-line { color: #8a4b00; font-size: 12px; }
+.swpa-refund { color: #b32d2e; }
+.swpa-conf { font-size: 11px; padding: 0 5px; border-radius: 3px; background: #f0f0f1; }
+.swpa-conf-high { background: #d1e7dd; }
+.swpa-conf-medium { background: #fff3cd; }
+.swpa-conf-low { background: #f8d7da; }
+.swpa-paystate { font-size: 11px; padding: 0 5px; border-radius: 3px; background: #f0f0f1; white-space: nowrap; }
+.swpa-paystate-paid { background: #d1e7dd; }
+.swpa-paystate-partial { background: #fff3cd; }
+.swpa-paystate-open, .swpa-paystate-overdue { background: #f8d7da; }
+.swpa-pay-regbox { margin: 6px 0 10px; padding: 6px 10px; background: #f6f7f7; border-left: 3px solid #2271b1; }
+.swpa-pay-regbox ul { margin: 4px 0 0 18px; list-style: disc; }
+.swpa-pay-skipped td { font-size: 12px; }
+.swpa-paynote { display: block; font-size: 11px; color: #50575e; }
+.swpa-pay-table td.num, .swpa-pay-table th.num { white-space: nowrap; text-align: right; }
+.swpa-pay .swpa-eur { width: 90px; text-align: right; }
+.swpa-pay-txinfo { margin: 8px 0 14px; border-collapse: collapse; }
+.swpa-pay-txinfo th { text-align: left; padding: 3px 16px 3px 0; font-weight: 600; }
+.swpa-pay-txinfo td { padding: 3px 0; }
