@@ -1,5 +1,5 @@
 <?php
-/* Backend page Anmeldungen → Zahlungsabgleich: CAMT upload, tabs, actions, manual allocation, import log, settings. */
+/* Backend page Anmeldungen → Zahlungsabgleich: upload (CAMT or MT940), tabs, actions, manual allocation, import log, settings. */
 
 defined('ABSPATH') || exit;
 
@@ -62,8 +62,8 @@ function swpa_pay_handle_upload($f): array {
         if ((int) $f['size'] > SWPA_PAY_MAX_UPLOAD || filesize($tmp) > SWPA_PAY_MAX_UPLOAD) {
             return ['error' => 'Die Datei ist zu groß (höchstens ' . size_format(SWPA_PAY_MAX_UPLOAD) . ').'];
         }
-        if (!preg_match('/\.(xml|zip)$/i', $name)) {
-            return ['error' => 'Bitte eine CAMT-Datei (.xml) oder eine ZIP-Datei mit CAMT-Dateien hochladen.'];
+        if (!preg_match('/\.(xml|zip|sta|mta|mt940|940|txt)$/i', $name)) {
+            return ['error' => 'Bitte einen Kontoauszug als MT940 (.sta, .mta, .txt) oder CAMT (.xml, .zip) hochladen.'];
         }
         return swpa_pay_import(SWPA_Camt_Source::fromFile($tmp, $name));
     } catch (SWPA_Camt_Exception $e) {
@@ -126,8 +126,8 @@ function swpa_pay_page(): void {
     echo '<form method="post" enctype="multipart/form-data" class="swpa-pay-upload" action="' . esc_url(swpa_pay_url()) . '">';
     wp_nonce_field('swpa_pay_upload');
     echo '<input type="hidden" name="swpa_pay_upload" value="1"><input type="hidden" name="MAX_FILE_SIZE" value="' . SWPA_PAY_MAX_UPLOAD . '">'
-        . '<label><strong>Kontoauszug hochladen</strong> (CAMT.053/.052 als .xml oder mehrere in einer .zip, höchstens ' . esc_html(size_format(SWPA_PAY_MAX_UPLOAD)) . '): '
-        . '<input type="file" name="camt" accept=".xml,.zip" required></label> <button class="button button-primary">Importieren</button>'
+        . '<label><strong>Kontoauszug hochladen</strong> (MT940 als .sta/.mta/.txt oder CAMT.053/.052 als .xml/.zip, höchstens ' . esc_html(size_format(SWPA_PAY_MAX_UPLOAD)) . '): '
+        . '<input type="file" name="camt" accept=".sta,.mta,.txt,.mt940,.940,.xml,.zip" required></label> <button class="button button-primary">Importieren</button>'
         . '<p class="description">Nur gebuchte Gutschriften in Euro werden verarbeitet. Die Datei wird nur kurz gelesen und nicht gespeichert; '
         . 'Eingänge ohne Bezug zu einer Anmeldung (z.B. Mitgliedsbeiträge) werden nicht gespeichert. Mehrfach hochladen schadet nicht (Duplikate werden erkannt).</p></form>';
     $counts = swpa_pay_counts();

@@ -33,10 +33,10 @@ final class SWPA_Camt_Source implements SWPA_Payment_Source {
     private array $skipped = ['debit' => 0, 'pending' => 0, 'currency' => 0];
     private array $info = ['created' => '', 'from' => '', 'to' => ''];
 
-    /** @param array $files name => XML content */
+    /** @param array $files name => content (CAMT XML or MT940) */
     public function __construct(private string $name, array $files) {
-        foreach ($files as $xml) {
-            $r = SWPA_Camt::parse($xml);
+        foreach ($files as $data) {
+            $r = SWPA_Mt940::looks($data) ? SWPA_Mt940::parse($data) : SWPA_Camt::parse($data);
             $this->tx = array_merge($this->tx, $r['tx']);
             foreach ($r['skipped'] as $k => $n) {
                 $this->skipped[$k] += $n;
@@ -63,14 +63,14 @@ final class SWPA_Camt_Source implements SWPA_Payment_Source {
         return $this->info;
     }
 
-    /** Build from an uploaded file: .xml or .zip with XML files. Throws SWPA_Camt_Exception. */
+    /** Build from an uploaded file: CAMT .xml, .zip with CAMT files, or MT940 (.sta/.txt). Throws SWPA_Camt_Exception. */
     public static function fromFile(string $path, string $name): self {
         $data = (string) file_get_contents($path);
         if (str_starts_with($data, "PK\x03\x04")) {
             return new self($name, SWPA_Zip::xmlFiles($data));
         }
-        if (!preg_match('/^\s*(<\?xml|<Document)/', ltrim($data, "\xEF\xBB\xBF"))) {
-            throw new SWPA_Camt_Exception('Die Datei ist weder XML noch ZIP.');
+        if (!preg_match('/^\s*(<\?xml|<Document)/', ltrim($data, "\xEF\xBB\xBF")) && !SWPA_Mt940::looks($data)) {
+            throw new SWPA_Camt_Exception('Die Datei ist weder CAMT (XML/ZIP) noch MT940.');
         }
         return new self($name, [$name => $data]);
     }
@@ -217,7 +217,7 @@ final class SWPA_Camt {
         return (int) $m[1] * 100 + (int) str_pad(substr($frac, 0, 2), 2, '0');
     }
 
-    private static function clean(string $s, int $max): string {
+    public static function clean(string $s, int $max): string {
         $s = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/[\x00-\x1F\x7F]/u', ' ', $s)));
         return mb_substr($s, 0, $max, 'UTF-8');
     }

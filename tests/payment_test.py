@@ -39,6 +39,18 @@ def entry(ref, cents, name, purpose, date="2027-01-05", cd="CRDT", sts="BOOK", i
             f"<BkTxCd/><NtryDtls>{details}</NtryDtls></Ntry>")
 
 
+def mt940(entries):
+    """Invented MT940 statement (Windows-1252, structured :86: with 27-character lines). entries: (yymmdd, cents, name, purpose)."""
+    out = [":20:STARTUMSE", f":25:{OWN}", ":28C:00001/001", ":60F:C270101EUR0,00"]
+    for d, cents, name, purpose in entries:
+        sv = "SVWZ+" + purpose
+        lines = [sv[i:i + 27] for i in range(0, len(sv), 27)]
+        f = "166?00SEPA-GUTSCHRIFT?109310" + "".join(f"?{20 + i}{l}" for i, l in enumerate(lines)) + f"?30TESTDEXX?31{iban(7)}?32{name[:27]}?34166"
+        out += [f":61:{d}{d[2:]}C{cents // 100},{cents % 100:02d}NTRFNONREF", ":86:" + "\r\n".join(f[i:i + 65] for i in range(0, len(f), 65))]
+    out += [":62F:C270109EUR0,00", "-"]
+    return ("\r\n".join(out) + "\r\n").encode("cp1252")
+
+
 def camt(entries):
     return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:camt.053.001.02\"><BkToCstmrStmt>"
             "<GrpHdr><MsgId>PAYTEST</MsgId><CreDtTm>2027-01-10T08:00:00</CreDtTm></GrpHdr><Stmt><Id>PAYTEST-1</Id>"
@@ -254,6 +266,15 @@ def main():
         ok("ticket page: payment box", box.count() == 1 and "teilweise bezahlt" in box.inner_text() and "Tom Teil" in box.inner_text())
         pg.goto(page_url + "&tab=log")
         ok("import log lists the file twice", pg.locator("table.widefat tbody tr").count() == 2 and "auszug.xml" in pg.locator("table.widefat").inner_text())
+        # MT940 export (many German online banking portals offer only MT940 or CSV)
+        sta = tmp / "umsaetze.mta"
+        sta.write_bytes(mt940([("270108", T, "Bert Tippfehler", f"{no['typo']} Tippfehler Startgebühr")]))
+        txt = upload(sta)
+        ok("MT940: imported and booked automatically", "1 Gutschriften gelesen" in txt and "davon 1 automatisch" in txt, txt)
+        ok("MT940: registration paid", reg_state(R["typo"]["id"])["paid"])
+        ok("MT940: umlaut kept", php_json("global $wpdb; echo json_encode([$wpdb->get_var('SELECT purpose FROM ' . swpa_pay_table('tx') . \" WHERE purpose LIKE '%Startgeb%'\")]);")[0].endswith("Startgebühr"))
+        txt = upload(sta)
+        ok("MT940: same file again is a duplicate", "1 schon importiert" in txt, txt)
         pg.goto(page_url + "&tab=settings")
         pg.check('input[name="manual"]')
         pg.click(".swpa-pay-settings button")

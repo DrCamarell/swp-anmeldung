@@ -15,7 +15,7 @@ final class MatcherTest extends TestCase {
         }
     }
 
-    private function regs(array $change = []): array {
+    public static function regs(array $change = []): array {
         $r = fn($id, $n, $first, $last, $club, $eur, $extra = []) => $extra + ['id' => $id, 'numbers' => ["TST-TDS2027-$n"], 'first' => $first,
             'last' => $last, 'bill_name' => "$first $last", 'club' => $club, 'total_cents' => $eur * 100, 'alloc_cents' => 0, 'paid' => false,
             'status' => 'registered', 'payment' => 'transfer', 'created' => '2026-12-20 10:00:00', 'ibans' => []];

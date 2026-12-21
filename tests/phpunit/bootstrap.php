@@ -9,7 +9,7 @@
 define('SWPA_TESTING', true);
 $plugin = dirname(__DIR__, 2) . '/plugin/swp-anmeldung/includes';
 require_once $plugin . '/util.php';
-foreach (['qr', 'epc', 'girocode', 'camt', 'matcher'] as $f) {   // the WordPress-free parts
+foreach (['qr', 'epc', 'girocode', 'camt', 'mt940', 'matcher'] as $f) {   // the WordPress-free parts
     if (is_file("$plugin/payment/$f.php")) {
         require_once "$plugin/payment/$f.php";
     }
