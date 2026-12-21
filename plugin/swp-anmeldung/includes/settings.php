@@ -13,6 +13,7 @@ const SWPA_SETTING_FIELDS = [
     'bank'     => ['Bank', 'text'],
     'iban'     => ['IBAN', 'text'],
     'bic'      => ['BIC', 'text'],
+    'girocode' => ['GiroCode (QR-Code für Banking-Apps) in Bestätigungsmail, auf der Seite nach der Anmeldung und in der Rechnung (Empfänger = Kontoinhaber, IBAN, BIC von oben)', 'checkbox'],
     'prefix'   => ['Präfix Rechnungsnummer (mit Event-Kürzel: SWP → SWP-TDS2027-001, ohne: SWP2027-0001)', 'text'],
     'email'    => ['Kontakt-E-Mail (Briefkopf, Spalte Postanschrift)', 'text'],
     'letter_lines' => ['Briefkopf: Zeilen unter dem Vereinsnamen (z.B. Untertitel, Website)', 'textarea'],
@@ -49,6 +50,7 @@ function swpa_settings(): array {
     $defaults['holder'] = 'Schildwache Potsdam e.V.';
     $defaults['signature'] = 'Das Orga-Team';
     $defaults['from_email'] = 'events@schildwache-potsdam.de';
+    $defaults['girocode'] = '1';
     $s = get_option('swpa_settings', []);
     return array_replace($defaults, is_array($s) ? $s : []);
 }

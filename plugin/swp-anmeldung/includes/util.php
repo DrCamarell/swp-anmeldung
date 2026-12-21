@@ -1,7 +1,7 @@
 <?php
 /* Small helpers shared by all parts of the plugin. */
 
-defined('ABSPATH') || exit;
+defined('ABSPATH') || defined('SWPA_TESTING') || exit;
 
 /** Capability for everything in the backend (registrations contain personal data). Given to administrators on activation. */
 const SWPA_CAP = 'swpa_manage';

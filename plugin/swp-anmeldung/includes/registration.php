@@ -675,8 +675,12 @@ function swpa_mail_paid(int $id): bool {
 /** Called whenever "paid" may have changed: sends the confirmation once when it switches to paid. */
 function swpa_after_paid_change(int $id, bool $was_paid): void {
     $reg = swpa_reg_get($id);
-    if ($reg && !$was_paid && $reg['paid'] && $reg['total'] > 0) {
-        swpa_mail_auto($id, 'paid');
+    if ($reg && !$was_paid && $reg['paid']) {
+        if ($reg['total'] > 0) {
+            swpa_mail_auto($id, 'paid');
+        }
+        /** Fires once when a registration switches to paid (by hand, bulk action or bank matching). */
+        do_action('swpa_order_paid', $id);
     }
 }
 
@@ -731,13 +735,18 @@ function swpa_mail_confirmation(int $id): void {
     if (!$reg || !$cfg) {
         return;
     }
-    [$subject, $body] = swpa_confirmation_content($cfg, $reg);
-    $set = swpa_settings();
+    [$subject, $body, $qrPos] = swpa_confirmation_content($cfg, $reg);
     $files = [];
     if ($reg['invoice']) {
         $files[] = swpa_invoice_pdf_file($id);   // the invoice (every payment method); confirmation + invoice is the download on the page
     }
+    // bank transfer: HTML part with the GiroCode as embedded image (the text part stays as it is)
+    $gc = $qrPos >= 0 ? swpa_girocode_for_reg($reg) : null;
+    $hook = $gc ? swpa_girocode_mail_hook($body, $qrPos, $gc, $reg['lang']) : null;
     wp_mail($reg['data']['email'], $subject, $body, swpa_mail_headers(), array_filter($files));
+    if ($hook) {
+        remove_action('phpmailer_init', $hook);
+    }
     foreach (array_filter($files) as $f) {
         @unlink($f);
         @rmdir(dirname($f));
@@ -757,12 +766,18 @@ function swpa_confirmation_content(array $cfg, array $reg): array {
     if ($inv) {
         $body .= $t("Im Anhang findest du die Rechnung als PDF.\n\n", "Attached you will find the invoice as a PDF.\n\n");
     }
+    $qrPos = -1;   // where the HTML part shows the GiroCode (see payment/girocode.php)
     if ($reg['data']['payment'] === 'transfer' && $inv) {
         $body .= $t("Bitte überweise den Betrag innerhalb von {$cfg['pay_days']} Tagen auf folgendes Konto (Rechnung siehe Anhang):\n",
                     "Please transfer the amount within {$cfg['pay_days']} days to the following account (invoice attached, see above):\n")
             . $t('Kontoinhaber', 'Account holder') . ": {$set['holder']}\nIBAN: {$set['iban']}\nBIC: {$set['bic']}\n"
             . $t('Verwendungszweck', 'Reference') . ": {$inv['number']} {$reg['data']['last']}\n"
             . $t('Betrag', 'Amount') . ': ' . swpa_money($reg['total'], $l) . "\n\n";
+        if (swpa_girocode_for_reg($reg)) {
+            $body .= $t("Tipp: Mit dem GiroCode (QR-Code) in dieser E-Mail oder auf der Rechnung kannst du mit deiner Banking-App überweisen – alle Daten sind schon ausgefüllt.\n\n",
+                        "Tip: with the GiroCode (QR code) in this e-mail or on the invoice you can pay with your banking app – all details are filled in.\n\n");
+            $qrPos = strlen($body);
+        }
     } elseif ($reg['data']['payment'] === 'cash') {
         $body .= $t("Du bezahlst bar vor Ort beim Check-in.\n\n", "You pay in cash on site at check-in.\n\n");
     }
@@ -770,10 +785,11 @@ function swpa_confirmation_content(array $cfg, array $reg): array {
                 "If anything changes or you need to cancel, just reply to this e-mail.\n\nBest regards\n")
         . ($set['signature'] !== '' ? $set['signature'] . "\n" : '') . $set['name'] . "\n";
     if (!empty($reg['test'])) {
+        $qrPos = -1;
         $body = $t("*** TESTLAUF – diese Anmeldung ist ein Test und nicht gültig. Bitte nichts bezahlen. ***\n\n",
                    "*** TEST RUN – this registration is a test and not valid. Please do not pay. ***\n\n") . $body;
     }
-    return [(!empty($reg['test']) ? '[TEST] ' : '') . $t("Anmeldung $title", "Registration $title") . ($inv ? " ({$inv['number']})" : ''), $body];
+    return [(!empty($reg['test']) ? '[TEST] ' : '') . $t("Anmeldung $title", "Registration $title") . ($inv ? " ({$inv['number']})" : ''), $body, $qrPos];
 }
 
 function swpa_mail_admin(int $id): void {

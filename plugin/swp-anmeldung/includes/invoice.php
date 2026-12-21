@@ -108,6 +108,7 @@ function swpa_invoice_pdf(int $id, bool $confirmation = false): ?string {
         'reference' => trim($inv['number'] . ' ' . ($d['last'] ?? '')),
         'test' => $reg['test'],
         'confirmation' => $confirmation ? swpa_confirmation_facts($cfg, $reg) : null,
+        'girocode' => swpa_girocode_for_reg($reg),
     ]);
 }
 
@@ -141,7 +142,9 @@ function swpa_confirmation_facts(array $cfg, array $reg): array {
 /** Sample invoice with the current settings (settings page preview). */
 function swpa_invoice_sample_pdf(): string {
     $n = swpa_invoice_number_example(['abbr' => 'TDS', 'end' => wp_date('Y') . '-01-01']);
+    $s = swpa_settings();
     return swpa_invoice_render([
+        'girocode' => $s['girocode'] !== '0' ? swpa_girocode_build((string) $s['holder'], (string) $s['iban'], (string) $s['bic'], 6750, "$n Musterfrau") : null,
         'lang' => 'de', 'issuer' => swpa_settings(), 'number' => $n, 'date' => wp_date('Y-m-d'),
         'address' => ['Erika Musterfrau', 'Musterstraße 1', '12345 Musterstadt', 'Deutschland'],
         'event' => 'Beispiel-Event', 'participant' => 'Erika Musterfrau, Musterverein',
@@ -384,6 +387,23 @@ function swpa_invoice_render(array $c): string {
     } else {
         $pdf->MultiCell(0, 5, $t("Bitte überweisen Sie den Betrag von $amount innerhalb von {$c['pay_days']} Tagen unter Angabe von „{$c['reference']}“ auf das unten stehende Konto.",
             "Please transfer the amount of $amount within {$c['pay_days']} days to the account below, quoting “{$c['reference']}”."));
+        if (!empty($c['girocode'])) {
+            // GiroCode (EPC QR) with a short note; on the next page if it does not fit above the footer
+            $side = 30;
+            $pdf->Ln(4);
+            if ($pdf->GetY() + $side > 297 - $footH - 5) {
+                $pdf->AddPage();
+            }
+            $y = $pdf->GetY();
+            swpa_girocode_pdf($pdf, $c['girocode']['qr'], $L, $y, $side);
+            $pdf->SetXY($L + $side + 4, $y + 7);
+            $pdf->SetFont($F, 'B', 10.5);
+            $pdf->Cell($W - $side - 4, 5, $x(swpa_girocode_title($l)), 0, 2);
+            $pdf->SetFont($F, '', 9.5);
+            $pdf->MultiCell($W - $side - 4, 4.5, $x(swpa_girocode_hint($l)));
+            $pdf->SetFont($F, '', 11);
+            $pdf->SetY($y + $side - 4);
+        }
     }
     $pdf->Ln(8);
     $pdf->MultiCell(0, 5, $t('Mit freundlichen Grüßen', 'Kind regards'));

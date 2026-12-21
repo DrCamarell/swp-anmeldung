@@ -23,7 +23,7 @@ foreach (['anmeldung' => '[swp_anmeldung event="test"]', 'registration' => '[swp
     if (!get_page_by_path($slug)) wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_title' => $slug, 'post_name' => $slug, 'post_content' => $sc]);
 }
 update_option('swpa_settings', ['name' => 'Testverein e.V.', 'street' => 'Teststr. 1', 'city' => '12345 Teststadt', 'taxno' => '000/000/00000',
-    'tax_note' => 'Testhinweis Steuer.', 'holder' => 'Testverein e.V.', 'bank' => 'Testbank', 'iban' => 'DE00 0000 0000 0000 0000 00', 'bic' => 'TESTDEXX',
+    'tax_note' => 'Testhinweis Steuer.', 'holder' => 'Testverein e.V.', 'bank' => 'Testbank', 'iban' => 'DE21 1234 5678 0000 0123 45', 'bic' => 'TESTDEXX',
     'prefix' => 'TST', 'notify' => 'orga@example.org', 'reply_to' => 'orga@example.org']);
 flush_rewrite_rules();
 echo "ok event $e";

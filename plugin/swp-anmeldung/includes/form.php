@@ -427,8 +427,10 @@ function swpa_rest_register(WP_REST_Request $req) {
     $msg .= ' ' . swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort. Dort findest du die Rechnung als PDF.',
                                 'Please also check your spam folder – our e-mail sometimes ends up there. It contains the invoice as a PDF.');
     $dl = $reg['invoice'] ? swpa_download_url((int) $res['id']) : '';
+    $gc = swpa_girocode_for_reg($reg);
     return new WP_REST_Response(['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total'], 'download' => $dl,
-        'download_label' => swpa_t($lang, 'Anmeldebestätigung und Rechnung als PDF herunterladen', 'Download registration confirmation and invoice as PDF')], 200);
+        'download_label' => swpa_t($lang, 'Anmeldebestätigung und Rechnung als PDF herunterladen', 'Download registration confirmation and invoice as PDF'),
+        'girocode' => $gc ? swpa_girocode_response($gc, $lang) : null], 200);
 }
 
 /** Signed link to the confirmation + invoice PDF of a registration (shown after submitting; the token cannot be guessed). */

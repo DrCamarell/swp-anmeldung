@@ -192,3 +192,14 @@ fieldset > .swpa-field.swpa-wide { margin-top: 1em; }
 .swpa-shirt-facts summary { cursor: pointer; font-weight: 600; color: var(--swpa-accent); }
 .swpa-sizetab { border-collapse: collapse; margin: .5em 0; }
 .swpa-sizetab th, .swpa-sizetab td { border: 1px solid rgba(127,127,127,.4); padding: .3em .8em; text-align: center; }
+
+/* GiroCode after submitting (bank transfer) */
+.swpa-girocode { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: flex-start; margin: 1.2em 0 0; padding: 1rem;
+  border: 2px solid var(--swpa-grey); border-radius: 8px; background: #fff; color: #111; }
+.swpa-girocode-img svg { display: block; width: 180px; height: 180px; }
+.swpa-girocode-info { flex: 1 1 240px; min-width: 0; }
+.swpa-girocode-info strong { font-size: 1.1em; color: var(--swpa-accent); }
+.swpa-girocode-info p { margin: .3em 0 .6em; font-size: .9em; }
+.swpa-girocode-info dl { display: grid; grid-template-columns: auto 1fr; gap: .15em .8em; margin: 0; font-size: .95em; }
+.swpa-girocode-info dt { color: #555; }
+.swpa-girocode-info dd { margin: 0; overflow-wrap: anywhere; }
