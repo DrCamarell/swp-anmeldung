@@ -80,12 +80,14 @@ function swpa_shortcode($atts): string {
         . $f('first', $t('Vorname', 'First name'), 'text', true, 'autocomplete="given-name"')
         . $f('last', $t('Nachname', 'Last name'), 'text', true, 'autocomplete="family-name"')
         . $f('email', $t('E-Mail', 'E-mail'), 'email', true, 'autocomplete="email"')
-        . $f('nationality', $t('Nationalität', 'Nationality'), 'text', true, '', $t('Nur für organisatorische Zwecke.', 'Only used for organisational purposes.'))
+        . (swpa_event_free($cfg) ? '' : $f('nationality', $t('Nationalität', 'Nationality'), 'text', true, '', $t('Nur für organisatorische Zwecke.', 'Only used for organisational purposes.')))
         . $f('club', $t('Verein', 'Club'), 'text', true, 'autocomplete="organization"');
-    $out .= $f('hr_id', $t('HEMA-Ratings-ID', 'HEMA Ratings ID'), 'text', true, 'inputmode="numeric" pattern="\\d*" maxlength="8"',
-        $t('Die Zahl aus deinem Profil-Link, z.B. hemaratings.com/fighters/details/123456/. Wenn du noch keine ID hast: 000.',
-           'The number from your profile link, e.g. hemaratings.com/fighters/details/123456/. If you have no ID yet: 000.'));
-    if ($cfg['ddhf']) {
+    if (swpa_event_hr_ask($cfg)) {
+        $out .= $f('hr_id', $t('HEMA-Ratings-ID', 'HEMA Ratings ID'), 'text', true, 'inputmode="numeric" pattern="\\d*" maxlength="8"',
+            $t('Die Zahl aus deinem Profil-Link, z.B. hemaratings.com/fighters/details/123456/. Wenn du noch keine ID hast: 000.',
+               'The number from your profile link, e.g. hemaratings.com/fighters/details/123456/. If you have no ID yet: 000.'));
+    }
+    if ($cfg['ddhf'] && !swpa_event_free($cfg)) {
         $out .= '<label class="swpa-field swpa-wide"><span>' . esc_html(swpa_t($lang, $cfg['ddhf_label_de'] ?? 'DDHF', $cfg['ddhf_label_en'] ?? 'DDHF'))
             . ' *</span><select name="ddhf" required><option value="">–</option>';
         foreach ($cfg['ddhf'] as $o) {
@@ -129,25 +131,25 @@ function swpa_shortcode($atts): string {
             continue;
         }
         $out .= '<div class="swpa-day"><h4>' . $L($day) . '</h4>';
-        foreach (array_keys(SWPA_GROUPS) as $g) {
-            foreach (array_filter($items, fn($it) => $it['group'] === $g) as $it) {
-                $full = $it['cap'] > 0 && ($counts[$it['key']] ?? 0) >= $it['cap'];
-                $left = $it['cap'] > 0 && !$full ? $it['cap'] - ($counts[$it['key']] ?? 0) : null;
-                $out .= '<label class="swpa-item swpa-' . $g . ($full ? ' swpa-full' : '') . '">'
-                    . '<input type="checkbox" name="items[]" value="' . esc_attr($it['key']) . '" data-price="' . esc_attr($it['price'])
-                    . '" data-ddhf="' . (swpa_item_counts_for($it, 'ddhf') ? 1 : 0) . '" data-liga="' . (swpa_item_counts_for($it, 'liga') ? 1 : 0)
-                    . '" data-group="' . $g . '" data-day="' . esc_attr($it['day']) . '"' . ($full ? ' disabled' : '') . '>'
-                    . '<span class="swpa-label">' . $L($it)
-                    . swpa_item_help_html($it, $lang)
-                    . '</span>'
-                    . '<span class="swpa-price">' . esc_html($it['price'] > 0 ? '+ ' . swpa_money($it['price'], $lang)
-                        : ($rankEach && swpa_item_counts_for($it, 'ddhf') ? '+ ' . swpa_money((float) $cfg['rank_fee'], $lang)   // ranking fee per DDHF tournament: shown as the price on the right
-                        : (in_array($g, ['tournament', 'workshop'], true) && !empty($cfg['day_prices']) ? swpa_t($lang, 'im Ticket', 'in ticket') : swpa_t($lang, 'kostenlos', 'free')))) . '</span>'
-                    . ($full ? '<span class="swpa-note">' . $t('ausgebucht', 'fully booked') . '</span>' : '')
-                    . ((float) ($cfg['rank_fee'] ?? 0) > 0 && swpa_item_counts_for($it, 'ddhf') ? '<span class="swpa-note swpa-rank-note">' . esc_html(($rankEach ? '' : '+ ' . swpa_money((float) $cfg['rank_fee'], $lang) . ' ') . swpa_t($lang, 'Ranglistenpauschale', 'ranking fee')) . '</span>' : '')
-                    . ($left !== null && $left <= 5 ? '<span class="swpa-note">' . $t("noch $left Plätze", "$left places left") . '</span>' : '')
-                    . '</label>';
-            }
+        // items in the order set in the backend (not grouped by type)
+        foreach ($items as $it) {
+            $g = $it['group'];
+            $full = $it['cap'] > 0 && ($counts[$it['key']] ?? 0) >= $it['cap'];
+            $left = $it['cap'] > 0 && !$full ? $it['cap'] - ($counts[$it['key']] ?? 0) : null;
+            $out .= '<label class="swpa-item swpa-' . $g . ($full ? ' swpa-full' : '') . '">'
+                . '<input type="checkbox" name="items[]" value="' . esc_attr($it['key']) . '" data-price="' . esc_attr($it['price'])
+                . '" data-ddhf="' . (swpa_item_counts_for($it, 'ddhf') ? 1 : 0) . '" data-liga="' . (swpa_item_counts_for($it, 'liga') ? 1 : 0)
+                . '" data-group="' . $g . '" data-day="' . esc_attr($it['day']) . '"' . ($full ? ' disabled' : '') . '>'
+                . '<span class="swpa-label">' . $L($it)
+                . swpa_item_help_html($it, $lang)
+                . '</span>'
+                . '<span class="swpa-price">' . esc_html($it['price'] > 0 ? '+ ' . swpa_money($it['price'], $lang)
+                    : ($rankEach && swpa_item_counts_for($it, 'ddhf') ? '+ ' . swpa_money((float) $cfg['rank_fee'], $lang)   // ranking fee per DDHF tournament: shown as the price on the right
+                    : (in_array($g, ['tournament', 'workshop'], true) && !empty($cfg['day_prices']) ? swpa_t($lang, 'im Ticket', 'in ticket') : swpa_t($lang, 'kostenlos', 'free')))) . '</span>'
+                . ($full ? '<span class="swpa-note">' . $t('ausgebucht', 'fully booked') . '</span>' : '')
+                . ((float) ($cfg['rank_fee'] ?? 0) > 0 && swpa_item_counts_for($it, 'ddhf') ? '<span class="swpa-note swpa-rank-note">' . esc_html(($rankEach ? '' : '+ ' . swpa_money((float) $cfg['rank_fee'], $lang) . ' ') . swpa_t($lang, 'Ranglistenpauschale', 'ranking fee')) . '</span>' : '')
+                . ($left !== null && $left <= 5 ? '<span class="swpa-note">' . $t("noch $left Plätze", "$left places left") . '</span>' : '')
+                . '</label>';
         }
         $out .= '</div>';
     }
@@ -185,21 +187,24 @@ function swpa_shortcode($atts): string {
     }
 
     // billing
-    $out .= '<fieldset><legend>' . $t('Rechnungsadresse', 'Billing address') . '</legend><div class="swpa-grid">'
-        . $f('bill_name', $t('Name / Firma', 'Name / company'), 'text', true, 'autocomplete="name"')
-        . $f('bill_street', $t('Straße und Hausnummer', 'Street and number'), 'text', true, 'autocomplete="street-address"')
-        . $f('bill_zip', $t('PLZ', 'Postcode'), 'text', true, 'autocomplete="postal-code"')
-        . $f('bill_city', $t('Ort', 'City'), 'text', true, 'autocomplete="address-level2"')
-        . $f('bill_country', $t('Land', 'Country'), 'text', true, 'autocomplete="country-name" value="' . $t('Deutschland', 'Germany') . '"')
-        . '</div></fieldset>';
+    if (!swpa_event_free($cfg)) {   // free event: no billing address
+        $out .= '<fieldset><legend>' . $t('Rechnungsadresse', 'Billing address') . '</legend><div class="swpa-grid">'
+            . $f('bill_name', $t('Name / Firma', 'Name / company'), 'text', true, 'autocomplete="name"')
+            . $f('bill_street', $t('Straße und Hausnummer', 'Street and number'), 'text', true, 'autocomplete="street-address"')
+            . $f('bill_zip', $t('PLZ', 'Postcode'), 'text', true, 'autocomplete="postal-code"')
+            . $f('bill_city', $t('Ort', 'City'), 'text', true, 'autocomplete="address-level2"')
+            . $f('bill_country', $t('Land', 'Country'), 'text', true, 'autocomplete="country-name" value="' . $t('Deutschland', 'Germany') . '"')
+            . '</div></fieldset>';
+    }
 
     // payment
-    $out .= '<fieldset><legend>' . $t('Zahlung', 'Payment') . '</legend>';
-    foreach ($cfg['payments'] as $i => $p) {
+    $free = swpa_event_free($cfg);   // free event: no payment question
+    $out .= '<fieldset><legend>' . ($free ? $t('Anmerkung', 'Note') : $t('Zahlung', 'Payment')) . '</legend>';
+    foreach ($free ? [] : $cfg['payments'] as $i => $p) {
         $out .= '<label class="swpa-radio"><input type="radio" name="payment" value="' . $p . '"' . ($i === 0 ? ' checked' : '') . '> '
             . esc_html(swpa_t($lang, ...SWPA_PAYMENTS[$p])) . '</label>';
     }
-    if (in_array('cash', $cfg['payments'], true) && swpa_cash_rule($cfg) !== 'free') {
+    if (!$free && in_array('cash', $cfg['payments'], true) && swpa_cash_rule($cfg) !== 'free') {
         $s = swpa_settings();
         $mail = is_email($s['reply_to'] ?? '') ? $s['reply_to'] : ($s['notify'] ?? '');
         $hint = swpa_cash_rule($cfg) === 'code'
@@ -226,8 +231,9 @@ function swpa_shortcode($atts): string {
         if ($c['key'] === 'privacy' && $cfg['privacy_url']) {
             $txt .= ' <a href="' . esc_url($cfg['privacy_url']) . '" target="_blank" rel="noopener">' . $t('Datenschutzhinweise', 'Privacy notice') . '</a>';
         }
-        if (!empty($c['url'])) {
-            $txt .= ' <a href="' . esc_url($c['url']) . '" target="_blank" rel="noopener">(' . $t('Dokument', 'document') . ')</a>';
+        $docUrl = $lang === 'en' && !empty($c['url_en']) ? $c['url_en'] : ($c['url'] ?? '');   // English link if set, else the (German) one
+        if (!empty($docUrl)) {
+            $txt .= ' <a href="' . esc_url($docUrl) . '" target="_blank" rel="noopener">(' . $t('Dokument', 'document') . ')</a>';
         }
         $when = ($c['when'] ?? '') !== '' ? ' data-when="' . esc_attr($c['when']) . '"' : '';   // form.js shows it only with a matching tournament
         if (($c['type'] ?? 'check') === 'yesno') {
@@ -420,12 +426,17 @@ function swpa_rest_register(WP_REST_Request $req) {
     $reg = swpa_reg_get($res['id']);
     $msg = swpa_t($lang,
         "Danke, {$reg['data']['first']}! Deine Anmeldung ist eingegangen. Du bekommst gleich eine Bestätigung per E-Mail an {$reg['data']['email']}"
-            . ($reg['data']['payment'] === 'transfer' ? ' mit der Rechnung und den Überweisungsdaten.' : '.'),
+            . ($reg['data']['payment'] === 'transfer' && !swpa_event_free($cfg) ? ' mit der Rechnung und den Überweisungsdaten.' : '.'),
         "Thank you, {$reg['data']['first']}! Your registration has been received. You will get a confirmation e-mail at {$reg['data']['email']}"
-            . ($reg['data']['payment'] === 'transfer' ? ' with the invoice and bank details.' : '.'));
-    $msg .= ' ' . swpa_t($lang, 'Betrag: ', 'Amount: ') . swpa_money((float) $res['total'], $lang);
-    $msg .= ' ' . swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort. Dort findest du die Rechnung als PDF.',
-                                'Please also check your spam folder – our e-mail sometimes ends up there. It contains the invoice as a PDF.');
+            . ($reg['data']['payment'] === 'transfer' && !swpa_event_free($cfg) ? ' with the invoice and bank details.' : '.'));
+    if (swpa_event_free($cfg)) {
+        $msg .= ' ' . swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort.',
+                                    'Please also check your spam folder – our e-mail sometimes ends up there.');
+    } else {
+        $msg .= ' ' . swpa_t($lang, 'Betrag: ', 'Amount: ') . swpa_money((float) $res['total'], $lang);
+        $msg .= ' ' . swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort. Dort findest du die Rechnung als PDF.',
+                                    'Please also check your spam folder – our e-mail sometimes ends up there. It contains the invoice as a PDF.');
+    }
     $dl = $reg['invoice'] ? swpa_download_url((int) $res['id']) : '';
     $gc = swpa_girocode_for_reg($reg);
     return new WP_REST_Response(['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total'], 'download' => $dl,

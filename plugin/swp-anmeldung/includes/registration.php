@@ -67,21 +67,23 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
     foreach (['first' => ['Vorname', 'First name'], 'last' => ['Nachname', 'Last name'], 'nationality' => ['Nationalität', 'Nationality'],
               'club' => ['Verein', 'Club'], 'bill_name' => ['Rechnungsname', 'Billing name'], 'bill_street' => ['Straße', 'Street'],
               'bill_zip' => ['PLZ', 'Postcode'], 'bill_city' => ['Ort', 'City'], 'bill_country' => ['Land', 'Country']] as $k => $l) {
-        if ($d[$k] === '') {
+        if ($d[$k] === '' && !((strncmp($k, 'bill_', 5) === 0 || $k === 'nationality') && swpa_event_free($cfg))) {
             $e[$k] = $t("$l[0] fehlt.", "$l[1] is missing.");
         }
     }
     if (!is_email($d['email'])) {
         $e['email'] = $t('Bitte eine gültige E-Mail-Adresse angeben.', 'Please enter a valid e-mail address.');
     }
-    if ($cfg['ddhf'] && !in_array($d['ddhf'], array_column($cfg['ddhf'], 'key'), true)) {
+    if ($cfg['ddhf'] && !swpa_event_free($cfg) && !in_array($d['ddhf'], array_column($cfg['ddhf'], 'key'), true)) {
         $e['ddhf'] = $t('Bitte die DDHF-Ranglisten-Kategorie wählen.', 'Please choose your DDHF ranking category.');
     }
-    if (!preg_match('/^\d{1,8}$/', $d['hr_id'])) {
+    if (swpa_event_hr_ask($cfg) && !preg_match('/^\d{1,8}$/', $d['hr_id'])) {
         $e['hr_id'] = $t('Bitte die HEMA-Ratings-ID angeben (nur Ziffern, 000 wenn du keine hast).',
                          'Please enter your HEMA Ratings ID (digits only, 000 if you have none).');
     }
-    if (!in_array($d['payment'], $cfg['payments'], true)) {
+    if (swpa_event_free($cfg)) {
+        $d['payment'] = 'transfer';   // free event: nothing to pay, no payment question (total 0 = no invoice, no deadline)
+    } elseif (!in_array($d['payment'], $cfg['payments'], true)) {
         $e['payment'] = $t('Bitte die Zahlungsart wählen.', 'Please choose a payment method.');
     } elseif ($d['payment'] === 'cash') {
         $cc = swpa_code_norm((string) ($in['cash_code'] ?? ''));
@@ -699,10 +701,10 @@ function swpa_reg_summary_text(array $cfg, array $reg): string {
     $t = fn($de, $en) => swpa_t($l, $de, $en);
     $ddhf = swpa_option_label($cfg['ddhf'], (string) ($d['ddhf'] ?? ''), $l);
     $s = $t('Name', 'Name') . ": {$d['first']} {$d['last']}\n"
-        . $t('Nationalität', 'Nationality') . ': ' . ($d['nationality'] ?? '') . "\n"
+        . (trim((string) ($d['nationality'] ?? '')) !== '' ? $t('Nationalität', 'Nationality') . ': ' . $d['nationality'] . "\n" : '')
         . $t('Verein', 'Club') . ": {$d['club']}\n"
         . ($ddhf ? swpa_t($l, $cfg['ddhf_label_de'] ?? 'DDHF', $cfg['ddhf_label_en'] ?? 'DDHF') . ": $ddhf\n" : '')
-        . "HEMA Ratings ID: {$d['hr_id']}\n";
+        . (trim((string) ($d['hr_id'] ?? '')) !== '' ? "HEMA Ratings ID: {$d['hr_id']}\n" : '');
     foreach ($cfg['questions'] ?? [] as $q) {
         if (isset($d['answers'][$q['key']])) {
             $s .= swpa_t($l, $q['de'], $q['en']) . ': ' . swpa_option_label($q['options'], $d['answers'][$q['key']], $l) . "\n";
@@ -713,8 +715,9 @@ function swpa_reg_summary_text(array $cfg, array $reg): string {
         $s .= '- ' . $ln['label'] . ': ' . ($ln['price'] === null ? $t('inklusive', 'included') : swpa_money($ln['price'], $l)) . "\n";
     }
     $s .= $t('Summe', 'Total') . ': ' . swpa_money($reg['total'], $l) . "\n"
-        . $t('Zahlungsart', 'Payment') . ': ' . swpa_t($l, ...SWPA_PAYMENTS[$d['payment']]) . "\n\n"
-        . $t('Rechnungsadresse', 'Billing address') . ":\n{$d['bill_name']}\n{$d['bill_street']}\n{$d['bill_zip']} {$d['bill_city']}\n{$d['bill_country']}\n\n"
+        . (swpa_event_free($cfg) ? "\n" : $t('Zahlungsart', 'Payment') . ': ' . swpa_t($l, ...SWPA_PAYMENTS[$d['payment']]) . "\n\n")
+        . (trim((string) $d['bill_name']) !== ''
+            ? $t('Rechnungsadresse', 'Billing address') . ":\n{$d['bill_name']}\n{$d['bill_street']}\n{$d['bill_zip']} {$d['bill_city']}\n{$d['bill_country']}\n\n" : '')
         . $t('Zustimmungen', 'Consents') . ":\n";
     foreach ($cfg['consents'] as $c) {
         if (!swpa_consent_relevant($cfg, $c, (array) ($d['items'] ?? []))) {

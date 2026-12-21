@@ -499,6 +499,7 @@ function swpa_admin_event_form(array $cfg): void {
         . '<div class="swpa-two"><label>Bezeichnung Deutsch<input type="text" name="cfg[rank_de]" value="' . esc_attr($cfg['rank_de'] ?? '') . '"></label><label>Englisch<input type="text" name="cfg[rank_en]" value="' . esc_attr($cfg['rank_en'] ?? '') . '"></label></div>'
         . '<div class="swpa-two"><label>Hinweistext im Formular Deutsch<textarea name="cfg[rank_help_de]" rows="3">' . esc_textarea($cfg['rank_help_de'] ?? '') . '</textarea></label>'
         . '<label>Englisch<textarea name="cfg[rank_help_en]" rows="3">' . esc_textarea($cfg['rank_help_en'] ?? '') . '</textarea></label></div></td></tr>'
+        . '<tr><th>HEMA-Ratings-ID</th><td><label>' . $chk('cfg[hr_ask]', (bool) ($cfg['hr_ask'] ?? true)) . ' im Formular abfragen (Pflichtfeld)</label><p class="description">Wird nur gefragt, wenn mindestens ein Turnier „DDHF/HR“ angehakt hat – unabhängig davon, ob das Event etwas kostet.</p></td></tr>'
         . '<tr><th>Notfallkontakt</th><td><label>' . $chk('cfg[emergency]', swpa_event_emergency($cfg)) . ' Name und Telefonnummer abfragen</label> &nbsp; <label>' . $chk('cfg[emergency_optional]', swpa_emergency_optional($cfg)) . ' freiwillig (darf leer bleiben)</label>'
         . '<p class="description">Wird abgefragt, sobald ein Turnier oder Workshop gewählt ist (Pflicht, wenn „freiwillig“ aus ist; sonst müssen bei einer Eingabe Name und Telefon beide stimmen); Besucher*innen werden nicht gefragt. Steht im Ticket und im CSV-Export, nicht in den E-Mails.</p></td></tr>'
         . '<tr><th>Zahlungsarten</th><td>';
@@ -666,8 +667,9 @@ function swpa_admin_event_form(array $cfg): void {
         }],
         ['Text DE / EN', fn($r, $p) => '<textarea name="' . $p . '[de]" rows="3" placeholder="Deutsch">' . esc_textarea($r['de'] ?? '') . '</textarea>'
             . '<textarea name="' . $p . '[en]" rows="3" placeholder="Englisch">' . esc_textarea($r['en'] ?? '') . '</textarea>'],
-        ['Link zum Dokument', fn($r, $p) => '<input type="url" name="' . $p . '[url]" value="' . esc_attr($r['url'] ?? '') . '" placeholder="https://…">'],
-    ], $cfg['consents'], ['key' => '', 'type' => 'check', 'required' => false, 'when' => '', 'de' => '', 'en' => '', 'url' => ''],
+        ['Link zum Dokument DE / EN', fn($r, $p) => '<input type="url" name="' . $p . '[url]" value="' . esc_attr($r['url'] ?? '') . '" placeholder="Deutsch: https://…">'
+            . '<input type="url" name="' . $p . '[url_en]" value="' . esc_attr($r['url_en'] ?? '') . '" placeholder="Englisch (leer = deutscher Link)">'],
+    ], $cfg['consents'], ['key' => '', 'type' => 'check', 'required' => false, 'when' => '', 'de' => '', 'en' => '', 'url' => '', 'url_en' => ''],
         '„gilt“: Die Zustimmung erscheint (und ist ggf. Pflicht) nur, wenn ein passendes Turnier gewählt ist – „bei DDHF/HR-Turnier“ bzw. „bei TdS-Liga-Turnier“ richtet sich nach den Häkchen DDHF/HR und TdS-Liga bei den Positionen. '
         . '„Häkchen“ + Pflicht = muss angehakt werden; ohne Pflicht = freiwillig. „Ja/Nein wählen“ = man muss sich aktiv entscheiden (z.B. Fotos). Beim Datenschutz wird zusätzlich der Link zur Datenschutzerklärung angezeigt.');
     $tplKeys = array_column(swpa_event_template()['consents'], 'key');

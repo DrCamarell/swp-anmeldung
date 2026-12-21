@@ -102,6 +102,7 @@ function swpa_event_template(): array {
              'de' => 'Ich stimme zu, dass meine Daten für die Veranstaltungsplanung verwendet werden und ich per E-Mail über Updates informiert werde (kein Spam, versprochen).',
              'en' => 'I agree that my data is used for planning the event and that I am contacted by e-mail about updates (no spam, we promise).'],
         ],
+        'hr_ask' => true,   // ask for the HEMA Ratings ID
         'emergency' => true,   // ask for an emergency contact (with tournament/workshop)
         'emergency_optional' => true,   // the emergency contact may be left empty (if filled in, name and a valid phone number are needed)
         'shirt'    => ['module' => 'tds'] + swpa_shirt_defaults(),
@@ -242,6 +243,23 @@ function swpa_shirt_until_ts(array $cfg): int {
     return 0;
 }
 
+/** Event without any cost (no ticket prices, ranking fee or priced shirts): minimal form (name, e-mail, club, items, consents), no billing address, payment, nationality, ranking category, HEMA Ratings ID or emergency contact. */
+function swpa_event_free(array $cfg): bool {
+    if (!empty($cfg['day_prices']) && max(array_map('floatval', (array) $cfg['day_prices'])) > 0) {
+        return false;
+    }
+    if ((float) ($cfg['rank_fee'] ?? 0) > 0) {
+        return false;
+    }
+    foreach ((array) ($cfg['items'] ?? []) as $it) {
+        if ((float) ($it['price'] ?? 0) > 0) {
+            return false;
+        }
+    }
+    $s = swpa_shirt_cfg($cfg);
+    return !($s['on'] && $s['cuts'] && ((float) $s['price'] > 0 || (float) $s['name_price'] > 0));
+}
+
 /** Can shirts be ordered in the public form right now? */
 function swpa_shirt_open(array $cfg): bool {
     $s = swpa_shirt_cfg($cfg);
@@ -329,8 +347,21 @@ function swpa_emergency_optional(array $cfg): bool {
     return (bool) ($cfg['emergency_optional'] ?? true);
 }
 
+/** Does the form ask for the HEMA Ratings ID? Only if the event has a tournament that counts for DDHF/HEMA Ratings (and the switch is on; on for events saved before 0.3.4). Independent of the price. */
+function swpa_event_hr_ask(array $cfg): bool {
+    if (!($cfg['hr_ask'] ?? true)) {
+        return false;
+    }
+    foreach ((array) ($cfg['items'] ?? []) as $it) {
+        if (swpa_item_counts_for((array) $it, 'ddhf')) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function swpa_event_emergency(array $cfg): bool {
-    return (bool) ($cfg['emergency'] ?? true);
+    return !swpa_event_free($cfg) && (bool) ($cfg['emergency'] ?? true);   // free event: minimal form
 }
 
 /** Replace the consents of an event with those of the current template (keys as in the template). */
@@ -407,7 +438,8 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'test'     => !empty($raw['active']) && !empty($raw['test']),
         'emergency' => !empty($raw['emergency']),
         'emergency_optional' => !empty($raw['emergency_optional']),
-        'info_de'  => $area($raw['info_de'] ?? ''), 'info_en' => $area($raw['info_en'] ?? ''),
+        'hr_ask' => !empty($raw['hr_ask']),
+        'info_de' => $area($raw['info_de'] ?? ''), 'info_en' => $area($raw['info_en'] ?? ''),
         'pay_days' => max(0, min(90, (int) ($raw['pay_days'] ?? 14))),
         'privacy_url' => esc_url_raw(wp_unslash((string) ($raw['privacy_url'] ?? ''))),
         'payments' => array_values(array_intersect(array_keys(SWPA_PAYMENTS), (array) ($raw['payments'] ?? []))),
@@ -482,7 +514,8 @@ function swpa_event_sanitize(array $raw, array $old): array {
             $cfg['consents'][] = ['key' => $key($c['key'] ?? ''), 'required' => !empty($c['required']),
                                   'when' => isset(SWPA_CONSENT_WHEN[$c['when'] ?? '']) ? (string) ($c['when'] ?? '') : '',
                                   'type' => ($c['type'] ?? '') === 'yesno' ? 'yesno' : 'check',
-                                  'url' => esc_url_raw(wp_unslash((string) ($c['url'] ?? ''))),
+                                  'url' => esc_url_raw(wp_unslash((string) ($c['url'] ?? ''))),   // German document (events before 0.3.7 only have this one)
+                                  'url_en' => esc_url_raw(wp_unslash((string) ($c['url_en'] ?? ''))),   // English document; empty = the German link is used
                                   'de' => sanitize_textarea_field(wp_unslash((string) $c['de'])),
                                   'en' => sanitize_textarea_field(wp_unslash((string) ($c['en'] ?? '')))];
         }
