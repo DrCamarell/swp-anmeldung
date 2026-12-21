@@ -87,11 +87,15 @@ function swpa_admin_item_label(array $cfg, array $it): string {
 function swpa_admin_filtered(array $cfg, array $f): array {
     $out = [];
     $q = mb_strtolower(trim((string) ($f['s'] ?? '')));
-    $sums = ($f['paid'] ?? '') === 'partial' ? swpa_pay_alloc_sums() : [];
+    $payF = in_array($f['paid'] ?? '', ['partial', 'overdue'], true) ? $f['paid'] : '';
+    $sums = $payF !== '' ? swpa_pay_alloc_sums() : [];
     foreach (swpa_reg_ids($cfg['id']) as $id) {
         $r = swpa_reg_get($id);
-        if (($f['paid'] ?? '') === 'partial' && swpa_pay_state($r, $sums[$id] ?? 0)['key'] !== 'partial') {
-            continue;
+        if ($payF !== '') {
+            $ps = swpa_pay_state($r, $sums[$id] ?? 0);
+            if ($payF === 'partial' ? $ps['key'] !== 'partial' : empty($ps['overdue'])) {
+                continue;
+            }
         }
         $status = $f['status'] ?? 'registered';
         if ($status !== 'all' && $r['status'] !== $status) {
@@ -199,7 +203,7 @@ function swpa_admin_list_page(): void {
     }
     echo '</select><select name="paid"><option value="">bezahlt: alle</option><option value="yes"' . selected($f['paid'], 'yes', false)
         . '>bezahlt</option><option value="no"' . selected($f['paid'], 'no', false) . '>offen</option><option value="partial"'
-        . selected($f['paid'], 'partial', false) . '>teilweise bezahlt</option></select>';
+        . selected($f['paid'], 'partial', false) . '>teilweise bezahlt</option><option value="overdue"' . selected($f['paid'], 'overdue', false) . '>überfällig</option></select>';
     echo '<select name="type"><option value="">alle Typen</option>';
     foreach (SWPA_TYPES as $k => $l) {
         echo '<option value="' . $k . '"' . selected($f['type'], $k, false) . '>' . esc_html($l) . '</option>';
@@ -794,7 +798,7 @@ add_action('admin_post_swpa_csv', function () {
     foreach ($cfg['consents'] as $c) {
         $head[] = 'Zustimmung: ' . mb_strimwidth($c['de'], 0, 40, '…');
     }
-    array_push($head, 'Shirts', 'Notfallkontakt', 'Notfalltelefon', 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache', 'Rollen', 'Zahlstatus', 'Eingegangen (Bank)', 'Rest offen');
+    array_push($head, 'Shirts', 'Notfallkontakt', 'Notfalltelefon', 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache', 'Rollen', 'Zahlstatus', 'Eingegangen (Bank)', 'Rest offen', 'Zahlungsfrist');
     $paySums = swpa_pay_alloc_sums();
     $rows = [$head];
     foreach (swpa_reg_ids($cfg['id']) as $id) {
@@ -817,7 +821,8 @@ add_action('admin_post_swpa_csv', function () {
                    $r['paid'] ? 'ja' : 'nein', $r['checkin'] ? 'ja' : 'nein', $d['bill_name'] ?? '', $d['bill_street'] ?? '',
                    $d['bill_zip'] ?? '', $d['bill_city'] ?? '', $d['bill_country'] ?? '', $d['note'] ?? '', $r['admin_note'], $r['lang'], swpa_role_labels(swpa_reg_roles($cfg, $r)));
         $ps = swpa_pay_state($r, $paySums[$id] ?? 0);
-        array_push($row, preg_replace('/ \(Rest .*\)$/', '', $ps['label']), number_format($ps['alloc'] / 100, 2, ',', ''), number_format($ps['rest'] / 100, 2, ',', ''));
+        array_push($row, swpa_pay_state_word($ps), number_format($ps['alloc'] / 100, 2, ',', ''), number_format($ps['rest'] / 100, 2, ',', ''),
+                   !empty($ps['due']) ? wp_date('d.m.Y', $ps['due']) : '');
         $rows[] = $row;
     }
     nocache_headers();

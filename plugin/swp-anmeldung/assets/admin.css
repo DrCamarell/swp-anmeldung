@@ -82,3 +82,4 @@
 .swpa-pay-txinfo { margin: 8px 0 14px; border-collapse: collapse; }
 .swpa-pay-txinfo th { text-align: left; padding: 3px 16px 3px 0; font-weight: 600; }
 .swpa-pay-txinfo td { padding: 3px 0; }
+.swpa-paynote.swpa-overdue { color: #b32d2e; font-weight: 600; }

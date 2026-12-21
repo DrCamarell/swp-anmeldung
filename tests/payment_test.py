@@ -213,7 +213,8 @@ def main():
             pg.fill(f'input[name="cents[{R[k]["id"]}]"]', f"{T // 100},{T % 100:02d}")
         pg.click(".swpa-pay-assign button.button-primary")
         pg.wait_for_load_state()
-        ok("manual split: both paid", reg_state(R["split1"]["id"])["paid"] and reg_state(R["split2"]["id"])["paid"])
+        msg = pg.locator(".swpa-pay .notice").first.inner_text() if pg.locator(".swpa-pay .notice").count() else pg.url
+        ok("manual split: both paid", reg_state(R["split1"]["id"])["paid"] and reg_state(R["split2"]["id"])["paid"], msg)
         kinds = php_json(f"global $wpdb; echo json_encode($wpdb->get_col($wpdb->prepare('SELECT kind FROM ' . swpa_pay_table('alloc') . ' WHERE tx_id = %d', {tid})));")
         ok("manual split stored as manual allocations", kinds == ["manual", "manual"], kinds)
         # too much: refused
@@ -245,9 +246,9 @@ def main():
         href = pg.locator("a[href*='action=swpa_csv']").first.get_attribute("href").replace("&amp;", "&")
         csv = pg.request.get(href).body().decode("utf-8-sig")
         head = csv.splitlines()[0]
-        ok("CSV: payment columns", head.endswith('Zahlstatus;"Eingegangen (Bank)";"Rest offen"'), head[-80:])
+        ok("CSV: payment columns", head.endswith('Zahlstatus;"Eingegangen (Bank)";"Rest offen";Zahlungsfrist'), head[-80:])
         tom = [l for l in csv.splitlines() if ";Teil;" in l or "Tom" in l]
-        ok("CSV: partial row", tom and "teilweise bezahlt" in tom[0] and tom[0].endswith(";10,00"), tom[:1])
+        ok("CSV: partial row", tom and "teilweise bezahlt" in tom[0] and re.search(r";10,00;\d\d\.\d\d\.\d{4}$", tom[0]), tom[:1])
         pg.goto(URL + f"/wp-admin/admin.php?page=swpa-edit&id={R['part']['id']}&event={s['event']}")
         box = pg.locator(".swpa-pay-regbox")
         ok("ticket page: payment box", box.count() == 1 and "teilweise bezahlt" in box.inner_text() and "Tom Teil" in box.inner_text())

@@ -475,17 +475,23 @@ function swpa_pay_reg_box(array $reg): void {
     if ($st['over'] > 0) {
         echo '<p>Überzahlung: ' . esc_html(SWPA_Pay_Matcher::eur($st['over'])) . '</p>';
     }
+    if (!empty($st['due'])) {
+        echo '<p>Zahlungsfrist: ' . esc_html(wp_date('d.m.Y', $st['due'])) . '</p>';
+    }
     echo ' <a href="' . esc_url(swpa_pay_url()) . '">Zahlungsabgleich</a></div>';
 }
 
 /** Small note under the "paid" toggle in the overview (bank payments). */
 function swpa_pay_list_note(array $r, int $alloc): string {
+    $st = swpa_pay_state($r, $alloc);
+    if ($st['key'] === 'overdue') {
+        return '<span class="swpa-paynote swpa-overdue">' . esc_html($st['label']) . '</span>';
+    }
     if ($alloc <= 0) {
         return '';
     }
-    $st = swpa_pay_state($r, $alloc);
     $t = match (true) {
-        $st['key'] === 'partial' => 'teilweise, Rest ' . SWPA_Pay_Matcher::eur($st['rest']),
+        $st['key'] === 'partial' => 'teilweise, Rest ' . SWPA_Pay_Matcher::eur($st['rest']) . (!empty($st['overdue']) ? ', überfällig' : ''),
         $st['over'] > 0 => 'Bank, Überzahlung ' . SWPA_Pay_Matcher::eur($st['over']),
         default => 'per Bank',
     };

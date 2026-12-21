@@ -204,6 +204,17 @@ final class MatcherTest extends TestCase {
         $this->assertNotSame('auto', $r['status']);
     }
 
+    public function testTestRegistrationsOnlyWithTheirNumber(): void {
+        $test = [116 => ['test' => true, 'numbers' => ['TEST-TST-TDS2027-016']]];
+        $r = $this->m('BREF-0015#2', [], $test);   // amount-only would hit 116
+        $this->assertSame('unmatched', $r['status']);
+        $m = new SWPA_Pay_Matcher($this->regs($test + [103 => ['test' => true]]));
+        $r = $m->match(self::$tx['BREF-0006']);   // club batch: Lena Probe is a test registration now
+        $this->assertNotContains(103, array_column($r['alloc'], 0));
+        $r = $m->match(['amount_cents' => 3500, 'name' => 'Ida Anders', 'purpose' => 'TEST-TST-TDS2027-016 Anders', 'booking_date' => '2027-01-05']);
+        $this->assertSame([[116, 3500]], $r['alloc'], 'with the test number it still matches (for trying it out)');
+    }
+
     public function testAppliedAllocationsAreSeenByLaterPayments(): void {
         $m = new SWPA_Pay_Matcher($this->regs());
         $first = $m->match(self::$tx['BREF-0001']);

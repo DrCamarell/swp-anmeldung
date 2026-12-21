@@ -333,10 +333,10 @@ final class SWPA_Pay_Matcher {
             return $this->result('review', 'low', [], 0, 'Mehrere ähnliche Rechnungsnummern – bitte von Hand zuordnen', $notes, array_keys($near));
         }
 
-        // B/C: no reference - payer, club, known IBAN, last name in the purpose
+        // B/C: no reference - payer, club, known IBAN, last name in the purpose (never test registrations without their number)
         $cand = [];
         foreach ($this->regs as $id => $r) {
-            if ($r['status'] === 'cancelled' || self::open($r) <= 0) {
+            if ($r['status'] === 'cancelled' || self::open($r) <= 0 || !empty($r['test'])) {
                 continue;
             }
             $how = $this->payerRelation($r, $tx);
@@ -373,7 +373,7 @@ final class SWPA_Pay_Matcher {
             $book = strtotime($tx['booking_date'] ?: 'now');
             foreach ($this->regs as $id => $r) {
                 $created = strtotime((string) $r['created']) ?: 0;
-                if (self::open($r) === $amount && $r['payment'] === 'transfer' && $created <= $book + self::DAY
+                if (self::open($r) === $amount && $r['payment'] === 'transfer' && empty($r['test']) && $created <= $book + self::DAY
                     && $book - $created <= (int) $this->opts['window_days'] * self::DAY) {
                     $same[] = $id;
                 }

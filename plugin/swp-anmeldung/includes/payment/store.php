@@ -272,7 +272,7 @@ function swpa_pay_matcher_regs(): array {
                   'first' => (string) ($d['first'] ?? ''), 'last' => (string) ($d['last'] ?? ''), 'bill_name' => (string) ($d['bill_name'] ?? ''),
                   'club' => (string) ($d['club'] ?? ''), 'total_cents' => (int) round($r['total'] * 100), 'alloc_cents' => $sums[$id] ?? 0,
                   'paid' => $r['paid'], 'status' => $r['status'], 'payment' => (string) ($d['payment'] ?? 'transfer'), 'created' => $r['created'],
-                  'ibans' => array_values(array_unique($ibans[$id] ?? [])), 'label' => swpa_pay_reg_label($r)];
+                  'ibans' => array_values(array_unique($ibans[$id] ?? [])), 'label' => swpa_pay_reg_label($r), 'test' => !empty($r['test'])];
     }
     return $out;
 }
@@ -439,6 +439,13 @@ function swpa_pay_live_proposal(array $p): array {
     $p['alloc'] = $keep;
     $p['related'] = array_values(array_filter((array) ($p['related'] ?? []), fn($id) => swpa_reg_get((int) $id) !== null));
     return $p;
+}
+
+/** Short payment state for lists and CSV (without amounts). */
+function swpa_pay_state_word(array $st): string {
+    $w = ['free' => 'nichts zu zahlen', 'open' => 'offen', 'partial' => 'teilweise bezahlt', 'paid' => 'bezahlt', 'cancelled' => 'storniert',
+          'overdue' => 'überfällig'][$st['key']] ?? $st['key'];
+    return $st['key'] === 'partial' && !empty($st['overdue']) ? $w . ', überfällig' : $w;
 }
 
 /** Counts per tab. */
