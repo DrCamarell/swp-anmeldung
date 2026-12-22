@@ -141,13 +141,14 @@ ok("register with code accepted", r1.get("ok"), r1)
 ok("invoice number with abbreviation and event year", r1.get("invoice") == "TST-CT2027-001", r1.get("invoice"))
 ok("total with orga code = buffet only", r1.get("total") == 15, r1.get("total"))
 r2 = register("ORGA27", None, "Orga2")
-ok("second use allowed (max 2), next number", r2.get("ok") and r2.get("invoice") == "TST-CT2027-002", r2)
+ok("second use allowed (max 2), nothing due = no invoice number", r2.get("ok") and r2.get("total") == 0 and not r2.get("invoice") and not r2.get("download"), r2)
 r3 = register("ORGA27", None, "Orga3")
 ok("third use rejected (max 2)", not r3.get("ok") and "code" in (r3.get("errors") or {}), r3)
 r4 = register("WRONG", None, "Wrong")
 ok("unknown code rejected", not r4.get("ok") and "code" in (r4.get("errors") or {}), r4)
 r5 = register("", [info["ws1"]], "Workshop")
 ok("workshop-only registration = 20", r5.get("ok") and r5.get("total") == 20, r5)
+ok("free ticket used up no number", r5.get("invoice") == "TST-CT2027-002", r5.get("invoice"))
 
 chk = php_json(f"""
 $ids = swpa_reg_ids({EID}); $out = [];

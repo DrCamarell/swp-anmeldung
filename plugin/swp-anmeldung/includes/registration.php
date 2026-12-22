@@ -331,6 +331,7 @@ function swpa_reg_get(int $id): ?array {
         'roles' => (array) (get_post_meta($id, '_swpa_roles', true) ?: []),   // set by hand, see roles.php
         'mails' => get_post_meta($id, '_swpa_mails', true) ?: [],
         'test' => (bool) get_post_meta($id, '_swpa_test', true),
+        'lines' => get_post_meta($id, '_swpa_lines', true) ?: null,   // frozen lines, see swpa_reg_freeze_lines()
     ];
 }
 
@@ -397,15 +398,47 @@ function swpa_reg_create(array $cfg, array $in, string $lang): array {
     } finally {
         swpa_unlock('reg');
     }
-    $inv = swpa_invoice_create($id);
+    swpa_reg_freeze_lines($id);
+    $inv = $total > 0 ? swpa_invoice_create($id) : null;   // nothing to pay: no invoice, no number used up
     swpa_mail_confirmation($id);
     swpa_mail_admin($id);
     return ['ok' => true, 'id' => $id, 'total' => $total, 'invoice' => $inv['number'] ?? ''];
 }
 
-/** Invoice/summary lines [label, price|null (= included)] in the registration's language. */
+/**
+ * Invoice/summary lines [label, price|null (= included)] in the registration's language: the ones frozen when the ticket was
+ * booked or last changed, so later price or text changes in the event do not alter issued invoices.
+ */
 function swpa_reg_lines(array $cfg, array $reg, ?string $lang = null): array {
     $lang = $lang ?? $reg['lang'];
+    return $reg['lines'][$lang] ?? swpa_reg_calc_lines($cfg, $reg, $lang);
+}
+
+/** Store the lines of a registration (DE + EN) as calculated from the event right now. */
+function swpa_reg_freeze_lines(int $id): void {
+    $reg = swpa_reg_get($id);
+    $cfg = $reg ? swpa_event_cfg($reg['event']) : null;
+    if ($cfg) {
+        update_post_meta($id, '_swpa_lines', ['de' => swpa_reg_calc_lines($cfg, $reg, 'de'), 'en' => swpa_reg_calc_lines($cfg, $reg, 'en')]);
+    }
+}
+
+/** Once after the update to 0.3.8: freeze the lines of older registrations (admin_init runs before any event can be saved). */
+function swpa_lines_migrate(): void {
+    if (get_option('swpa_lines_frozen')) {
+        return;
+    }
+    foreach (get_posts(['post_type' => 'swpa_reg', 'post_status' => 'any', 'numberposts' => -1, 'fields' => 'ids']) as $id) {
+        if (!get_post_meta($id, '_swpa_lines', true)) {
+            swpa_reg_freeze_lines((int) $id);
+        }
+    }
+    update_option('swpa_lines_frozen', 1, true);
+}
+add_action('admin_init', 'swpa_lines_migrate', 1);
+
+/** Calculate the lines from the current event configuration. */
+function swpa_reg_calc_lines(array $cfg, array $reg, string $lang): array {
     $items = $reg['data']['items'] ?? [];
     $out = [];
     $days = swpa_reg_days($cfg, $items);
@@ -481,16 +514,11 @@ function swpa_reg_compute_total(array $cfg, array $data, string $type, $override
     return $type === 'participant' || $disc ? swpa_reg_total($cfg, $data['items'] ?? [], $disc, $shirts) : array_sum(array_intersect_key(swpa_reg_price($cfg, $data['items'] ?? [], null, $shirts), ['shirts' => 1, 'ranking' => 1]));
 }
 
-/** Re-calculate and store the total from the stored data. Returns the new total. */
-function swpa_reg_recalc(int $id): float {
-    $reg = swpa_reg_get($id);
-    $cfg = $reg ? swpa_event_cfg($reg['event']) : null;
-    if (!$reg || !$cfg) {
-        return 0.0;
-    }
-    $total = swpa_reg_compute_total($cfg, $reg['data'], $reg['type'], $reg['override']);
-    update_post_meta($id, '_swpa_total', $total);
-    return $total;
+/** Everything the price of a registration depends on (same basis = the booked price and lines stay as they are). */
+function swpa_reg_price_basis(array $data, string $type, $override): array {
+    $items = array_values((array) ($data['items'] ?? []));
+    sort($items);
+    return [$items, (array) ($data['shirts'] ?? []), $data['discount'] ?? null, $type, (string) $override];
 }
 
 /**
@@ -537,13 +565,18 @@ function swpa_reg_save_admin(array $cfg, int $id, array $in): array {
     } else {
         wp_update_post(['ID' => $id, 'post_title' => "{$d['last']}, {$d['first']}"]);
     }
-    $total = swpa_reg_compute_total($cfg, $d, $type, $ov);
+    // only a changed booking is priced again; saving a note or "paid" keeps the price at which it was booked
+    $keep = $old && $old['lines'] && swpa_reg_price_basis($old['data'], $old['type'], $old['override']) == swpa_reg_price_basis($d, $type, $ov);
+    $total = $keep ? $old['total'] : swpa_reg_compute_total($cfg, $d, $type, $ov);
     update_post_meta($id, '_swpa_data', $d);
     update_post_meta($id, '_swpa_lang', $lang);
     update_post_meta($id, '_swpa_type', $type);
     update_post_meta($id, '_swpa_override', $ov);
     update_post_meta($id, '_swpa_total', $total);
     update_post_meta($id, '_swpa_status', isset(SWPA_STATUS[$in['status'] ?? '']) ? $in['status'] : 'registered');
+    if (!$keep) {
+        swpa_reg_freeze_lines($id);
+    }
     $was_paid = (bool) get_post_meta($id, '_swpa_paid', true);
     update_post_meta($id, '_swpa_paid', !empty($in['paid']) ? 1 : 0);
     update_post_meta($id, '_swpa_checkin', !empty($in['checkin']) ? 1 : 0);
@@ -770,7 +803,7 @@ function swpa_confirmation_content(array $cfg, array $reg): array {
         $body .= $t("Im Anhang findest du die Rechnung als PDF.\n\n", "Attached you will find the invoice as a PDF.\n\n");
     }
     $qrPos = -1;   // where the HTML part shows the GiroCode (see payment/girocode.php)
-    if ($reg['data']['payment'] === 'transfer' && $inv) {
+    if ($reg['data']['payment'] === 'transfer' && $inv && $reg['total'] > 0) {
         $body .= $t("Bitte überweise den Betrag innerhalb von {$cfg['pay_days']} Tagen auf folgendes Konto (Rechnung siehe Anhang):\n",
                     "Please transfer the amount within {$cfg['pay_days']} days to the following account (invoice attached, see above):\n")
             . $t('Kontoinhaber', 'Account holder') . ": {$set['holder']}\nIBAN: {$set['iban']}\nBIC: {$set['bic']}\n"
@@ -781,6 +814,8 @@ function swpa_confirmation_content(array $cfg, array $reg): array {
                         "Tip: with the GiroCode (QR code) in this e-mail or on the invoice you can pay with your banking app – all details are filled in.\n\n");
             $qrPos = strlen($body);
         }
+    } elseif ($reg['total'] <= 0) {
+        $body .= swpa_event_free($cfg) ? '' : $t("Es ist nichts zu bezahlen.\n\n", "Nothing is due.\n\n");
     } elseif ($reg['data']['payment'] === 'cash') {
         $body .= $t("Du bezahlst bar vor Ort beim Check-in.\n\n", "You pay in cash on site at check-in.\n\n");
     }

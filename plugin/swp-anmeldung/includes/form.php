@@ -424,12 +424,14 @@ function swpa_rest_register(WP_REST_Request $req) {
     }
     set_transient($key, $n + 1, HOUR_IN_SECONDS);
     $reg = swpa_reg_get($res['id']);
+    $due = (float) $res['total'] > 0;   // no invoice when there is nothing to pay
     $msg = swpa_t($lang,
         "Danke, {$reg['data']['first']}! Deine Anmeldung ist eingegangen. Du bekommst gleich eine Bestätigung per E-Mail an {$reg['data']['email']}"
-            . ($reg['data']['payment'] === 'transfer' && !swpa_event_free($cfg) ? ' mit der Rechnung und den Überweisungsdaten.' : '.'),
+            . ($reg['data']['payment'] === 'transfer' && $due ? ' mit der Rechnung und den Überweisungsdaten.' : '.'),
         "Thank you, {$reg['data']['first']}! Your registration has been received. You will get a confirmation e-mail at {$reg['data']['email']}"
-            . ($reg['data']['payment'] === 'transfer' && !swpa_event_free($cfg) ? ' with the invoice and bank details.' : '.'));
-    if (swpa_event_free($cfg)) {
+            . ($reg['data']['payment'] === 'transfer' && $due ? ' with the invoice and bank details.' : '.'));
+    if (!$due) {
+        $msg .= swpa_event_free($cfg) ? '' : ' ' . swpa_t($lang, 'Es ist nichts zu bezahlen.', 'Nothing is due.');
         $msg .= ' ' . swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort.',
                                     'Please also check your spam folder – our e-mail sometimes ends up there.');
     } else {

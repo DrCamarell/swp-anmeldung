@@ -129,6 +129,9 @@ function swpa_mail_send_tpl(int $id, string $key, ?string $to = null): bool {
     }
     $subject = swpa_mail_placeholders($tpl['subject'], $cfg, $reg);
     $file = $tpl['attach'] && $reg['invoice'] ? swpa_invoice_pdf_file($id) : null;
+    if (!$reg['invoice']) {   // nothing to pay: no invoice, so the built-in text must not announce one
+        $tpl['body'] = str_replace(['Die aktuelle Rechnung hängt an. ', 'The current invoice is attached. '], '', $tpl['body']);
+    }
     $ok = wp_mail($to, ($reg['test'] ? '[TEST] ' : '') . $subject, swpa_mail_placeholders($tpl['body'], $cfg, $reg), swpa_mail_headers(), array_filter([$file]));
     if ($file) {
         @unlink($file);
