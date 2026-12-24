@@ -136,6 +136,13 @@ function swpa_gift_pdf_str(string $s): string {
     return swpa_pdf_txt((string) preg_replace('/[\x{2190}-\x{2BFF}\x{FE00}-\x{FE0F}\x{200D}\x{1F000}-\x{1FFFF}\x{E0000}-\x{E007F}]+/u', '', $s));
 }
 
+/** Is the tournament lettering (Algerian, as on the event shirt) to be used for this title? It only has basic
+    capitals and digits, and the font files are only part of the release ZIP, not of the repository. */
+function swpa_gift_pdf_lettered(string $title): bool {
+    return stripos($title, 'Torneo di Spada') !== false && !preg_match('/[^A-Za-z0-9 .\'-]/', $title)
+        && is_readable(SWPA_DIR . '/assets/fonts/algerian.php') && is_readable(SWPA_DIR . '/assets/fonts/algerian.z');
+}
+
 /** Height that a drawing function needs (drawn on a throw-away copy). */
 function swpa_gift_pdf_height(SWPA_PDF $pdf, callable $draw): float {
     $m = clone $pdf;
@@ -211,6 +218,9 @@ function swpa_gift_pdf_draw(array $c, float $k, bool $anyway): ?SWPA_PDF {
     };
     $pdf->SetMargins($L, 22, 210 - $L - $W);
     $pdf->SetAutoPageBreak(true, $footH + 2);
+    if ($cert && swpa_gift_pdf_lettered($c['event'])) {
+        $pdf->AddFont('Algerian', '', 'algerian.php', SWPA_DIR . '/assets/fonts');
+    }
     $pdf->AddPage();
     $limit = 297 - $footH - 2;
 
@@ -246,134 +256,179 @@ function swpa_gift_pdf_draw(array $c, float $k, bool $anyway): ?SWPA_PDF {
         $pdf->SetY(max($pdf->GetY() + 10 * $k, 46));
     }
 
-    if (!empty($c['test']) || !empty($c['cancelled'])) {
-        $pdf->SetTextColor(200, 0, 0);
-        $pdf->SetFont($F, 'B', 15 * $k);
-        $pdf->MultiCell($W, 7 * $k, $x(!empty($c['cancelled']) ? $t('STORNIERT – dieses Ticket ist nicht gültig', 'CANCELLED – this ticket is not valid')
-                                                              : $t('TESTLAUF – dieses Ticket ist nicht gültig', 'TEST RUN – this ticket is not valid')), 0, $align);
-        $pdf->SetTextColor(0);
-    }
-    if ($cert) {
-        $pdf->SetTextColor(...$blue);
-    }
-    $pdf->SetFont($F, 'B', ($cert ? 22 : 18) * $k);
-    $pdf->MultiCell($W, ($cert ? 9.2 : 8) * $k, $x($t('Dein Ticket für ', 'Your ticket for ') . $c['event']), 0, $align);
-    $pdf->SetTextColor(0);
-    if ($c['dates'] !== '') {
-        $pdf->SetFont($F, '', 13 * $k);
-        $pdf->MultiCell($W, 6.5 * $k, $x($c['dates']), 0, $align);
-    }
-
-    // who and from whom
-    if ($cert) {
-        $pdf->Ln(3 * $k);
-        $y = $pdf->GetY();
-        $pdf->SetDrawColor(...$gold);
-        $pdf->SetLineWidth(0.5);
-        $pdf->Line(75, $y, 135, $y);
-        $pdf->SetLineWidth(0.2);
-        $pdf->SetDrawColor(0);
-        $pdf->SetY($y + 4 * $k);
-        $pdf->SetFont($F, '', 10 * $k);
-        $pdf->SetTextColor(...$gray);
-        $pdf->Cell($W, 5 * $k, $x($t('TICKET FÜR', 'TICKET FOR')), 0, 1, 'C');
-        $pdf->SetTextColor(0);
-        $pt = 28 * $k;                              // long names: smaller, then wrapped
-        $pdf->SetFont($F, 'I', $pt);
-        while ($pt > 18 * $k && $pdf->GetStringWidth($x($c['name'])) > 160) {
-            $pdf->SetFont($F, 'I', --$pt);
+    // main part: event, gifted person, what the ticket includes
+    $main = function (SWPA_PDF $pdf) use ($c, $k, $t, $x, $F, $cert, $align, $blue, $gold, $gray, $L, $W, $limit) {
+        if (!empty($c['test']) || !empty($c['cancelled'])) {
+            $pdf->SetTextColor(200, 0, 0);
+            $pdf->SetFont($F, 'B', 15 * $k);
+            $pdf->MultiCell($W, 7 * $k, $x(!empty($c['cancelled']) ? $t('STORNIERT – dieses Ticket ist nicht gültig', 'CANCELLED – this ticket is not valid')
+                                                                  : $t('TESTLAUF – dieses Ticket ist nicht gültig', 'TEST RUN – this ticket is not valid')), 0, $align);
+            $pdf->SetTextColor(0);
         }
-        $pdf->MultiCell($W, $pt * 0.44, $x($c['name']), 0, 'C');
-        $pdf->Ln(2 * $k);
-        if ($c['from'] !== '') {
-            $label = $x($t('Ein Geschenk von: ', 'A gift from: '));
-            $from = $x($c['from']);
-            $pdf->SetFont($F, '', 12.5 * $k);
-            $wl = $pdf->GetStringWidth($label);
-            $pdf->SetFont($F, 'B', 12.5 * $k);
-            $wf = $pdf->GetStringWidth($from) + 2;
-            if ($wl + $wf <= 160) {
-                $pdf->SetX((210 - $wl - $wf) / 2);
+        if ($cert) {
+            $pdf->SetTextColor(...$blue);
+        }
+        if ($cert && swpa_gift_pdf_lettered($c['event'])) {
+            $pdf->SetFont($F, 'B', 16 * $k);
+            $pdf->MultiCell($W, 7 * $k, $x($t('Dein Ticket für', 'Your ticket for')), 0, 'C');
+            $pdf->Ln(1.5 * $k);
+            $pt = 32 * $k;
+            $pdf->SetFont('Algerian', '', $pt);
+            while ($pt > 18 * $k && $pdf->GetStringWidth($x(strtoupper($c['event']))) > 165) {
+                $pdf->SetFont('Algerian', '', --$pt);
+            }
+            $pdf->MultiCell($W, $pt * 0.44, $x(strtoupper($c['event'])), 0, 'C');   // the font has capitals only
+            $pdf->Ln(1.5 * $k);
+        } else {
+            $pdf->SetFont($F, 'B', ($cert ? 22 : 18) * $k);
+            $pdf->MultiCell($W, ($cert ? 9.2 : 8) * $k, $x($t('Dein Ticket für ', 'Your ticket for ') . $c['event']), 0, $align);
+        }
+        $pdf->SetTextColor(0);
+        if ($c['dates'] !== '') {
+            $pdf->SetFont($F, '', 13 * $k);
+            $pdf->MultiCell($W, 6.5 * $k, $x($c['dates']), 0, $align);
+        }
+
+        // who and from whom
+        if ($cert) {
+            $pdf->Ln(3 * $k);
+            $y = $pdf->GetY();
+            $pdf->SetDrawColor(...$gold);
+            $pdf->SetLineWidth(0.5);
+            $pdf->Line(75, $y, 135, $y);
+            $pdf->SetLineWidth(0.2);
+            $pdf->SetDrawColor(0);
+            $pdf->SetY($y + 4 * $k);
+            $pdf->SetFont($F, '', 10 * $k);
+            $pdf->SetTextColor(...$gray);
+            $pdf->Cell($W, 5 * $k, $x($t('TICKET FÜR', 'TICKET FOR')), 0, 1, 'C');
+            $pdf->SetTextColor(0);
+            $pt = 28 * $k;                              // long names: smaller, then wrapped
+            $pdf->SetFont($F, 'I', $pt);
+            while ($pt > 18 * $k && $pdf->GetStringWidth($x($c['name'])) > 160) {
+                $pdf->SetFont($F, 'I', --$pt);
+            }
+            $pdf->MultiCell($W, $pt * 0.44, $x($c['name']), 0, 'C');
+            $pdf->Ln(2 * $k);
+            if ($c['from'] !== '') {
+                $label = $x($t('Ein Geschenk von: ', 'A gift from: '));
+                $from = $x($c['from']);
                 $pdf->SetFont($F, '', 12.5 * $k);
-                $pdf->Cell($wl, 6 * $k, $label, 0, 0);
+                $wl = $pdf->GetStringWidth($label);
                 $pdf->SetFont($F, 'B', 12.5 * $k);
-                $pdf->Cell($wf, 6 * $k, $from, 0, 1);
-            } else {
-                $pdf->SetFont($F, '', 12.5 * $k);
-                $pdf->MultiCell($W, 6 * $k, trim($label), 0, 'C');
-                $pdf->SetFont($F, 'B', 12.5 * $k);
-                $pdf->MultiCell($W, 6 * $k, $from, 0, 'C');
+                $wf = $pdf->GetStringWidth($from) + 2;
+                if ($wl + $wf <= 160) {
+                    $pdf->SetX((210 - $wl - $wf) / 2);
+                    $pdf->SetFont($F, '', 12.5 * $k);
+                    $pdf->Cell($wl, 6 * $k, $label, 0, 0);
+                    $pdf->SetFont($F, 'B', 12.5 * $k);
+                    $pdf->Cell($wf, 6 * $k, $from, 0, 1);
+                } else {
+                    $pdf->SetFont($F, '', 12.5 * $k);
+                    $pdf->MultiCell($W, 6 * $k, trim($label), 0, 'C');
+                    $pdf->SetFont($F, 'B', 12.5 * $k);
+                    $pdf->MultiCell($W, 6 * $k, $from, 0, 'C');
+                }
+            }
+        } else {
+            $pdf->Ln(5 * $k);
+            foreach (array_filter([[$t('Ticket für: ', 'Ticket for: '), $c['name']], [$t('Ein Geschenk von: ', 'A gift from: '), $c['from']]], fn($p) => $p[1] !== '') as [$label, $value]) {
+                $pdf->SetFont($F, '', 13 * $k);
+                $pdf->Write(6.5 * $k, $x($label));
+                $pdf->SetFont($F, 'B', 13 * $k);
+                $pdf->Write(6.5 * $k, $x($value));
+                $pdf->Ln(6.5 * $k);
             }
         }
-    } else {
-        $pdf->Ln(5 * $k);
-        foreach (array_filter([[$t('Ticket für: ', 'Ticket for: '), $c['name']], [$t('Ein Geschenk von: ', 'A gift from: '), $c['from']]], fn($p) => $p[1] !== '') as [$label, $value]) {
-            $pdf->SetFont($F, '', 13 * $k);
-            $pdf->Write(6.5 * $k, $x($label));
-            $pdf->SetFont($F, 'B', 13 * $k);
-            $pdf->Write(6.5 * $k, $x($value));
-            $pdf->Ln(6.5 * $k);
+        if ($c['msg'] !== '') {
+            $pdf->Ln(3 * $k);
+            $pdf->SetFont($F, 'I', 14 * $k);
+            $pdf->SetX($cert ? 30 : $L);
+            $pdf->MultiCell($cert ? 150 : $W, 6.4 * $k, $x($c['msg']), 0, $align);
         }
-    }
-    if ($c['msg'] !== '') {
-        $pdf->Ln(3 * $k);
-        $pdf->SetFont($F, 'I', 14 * $k);
-        $pdf->SetX($cert ? 30 : $L);
-        $pdf->MultiCell($cert ? 150 : $W, 6.4 * $k, $x($c['msg']), 0, $align);
-    }
 
-    // what the ticket includes
-    $pdf->Ln(5 * $k);
-    $lh = 5.8 * $k;
-    if ($pdf->GetY() + 3 * $lh > $limit) {
-        $pdf->AddPage();
-    }
-    if ($cert) {
-        $pdf->SetTextColor(...$blue);
-    }
-    $pdf->SetFont($F, 'B', 12.5 * $k);
-    $pdf->Cell($W, 6.5 * $k, $x($t('Dein Ticket umfasst', 'Your ticket includes')), $cert ? 0 : 'B', 1, $align);
-    $pdf->SetTextColor(0);
-    $pdf->Ln(1.5 * $k);
-    $headW = 0;
-    $textW = 0;
-    foreach ($c['rows'] as [$head, $text]) {
-        $pdf->SetFont($F, 'B', 11 * $k);
-        $headW = max($headW, $pdf->GetStringWidth($x($head)));
-        $pdf->SetFont($F, '', 11 * $k);
-        $textW = max($textW, $pdf->GetStringWidth($x($text)));
-    }
-    $headW = min(55, $headW + 6);
-    $textW = $cert ? min($textW + 3, 160 - $headW) : $W - $headW;
-    $px = $cert ? (210 - $headW - $textW) / 2 : $L;
-    foreach ($c['rows'] as [$head, $text]) {
-        $pdf->SetFont($F, '', 11 * $k);
-        $h = swpa_gift_pdf_height($pdf, fn($m) => $m->MultiCell($textW, $lh, $x($text), 0, 'L'));
-        if ($pdf->GetY() + $h > $limit) {
+        // what the ticket includes
+        $pdf->Ln(5 * $k);
+        $lh = 5.8 * $k;
+        if ($pdf->GetY() + 3 * $lh > $limit) {
             $pdf->AddPage();
         }
-        $y = $pdf->GetY();
-        $pdf->SetXY($px, $y);
-        $pdf->SetFont($F, 'B', 11 * $k);
-        $pdf->Cell($headW, $lh, $x($head), 0, 0);
-        $pdf->SetFont($F, '', 11 * $k);
-        $pdf->SetXY($px + $headW, $y);
-        $pdf->MultiCell($textW, $lh, $x($text), 0, 'L');
-    }
+        if ($cert) {
+            $pdf->SetTextColor(...$blue);
+        }
+        $pdf->SetFont($F, 'B', 12.5 * $k);
+        $pdf->Cell($W, 6.5 * $k, $x($t('Dein Ticket umfasst', 'Your ticket includes')), $cert ? 0 : 'B', 1, $align);
+        $pdf->SetTextColor(0);
+        $pdf->Ln(1.5 * $k);
+        if ($cert) {
+            foreach ($c['rows'] as [$head, $text]) {
+                $draw = function (SWPA_PDF $p) use ($head, $text, $x, $F, $k, $lh) {
+                    if ($head !== '') {
+                        $p->SetX(30);
+                        $p->SetFont($F, 'B', 11 * $k);
+                        $p->Cell(150, $lh, $x($head), 0, 1, 'C');
+                    }
+                    $p->SetX(30);
+                    $p->SetFont($F, '', 11 * $k);
+                    $p->MultiCell(150, $lh, $x($text), 0, 'C');
+                    $p->Ln(1.5 * $k);
+                };
+                if ($pdf->GetY() + swpa_gift_pdf_height($pdf, $draw) > $limit) {
+                    $pdf->AddPage();
+                }
+                $draw($pdf);
+            }
+        } else {
+            $headW = 0;
+            $textW = 0;
+            foreach ($c['rows'] as [$head, $text]) {
+                $pdf->SetFont($F, 'B', 11 * $k);
+                $headW = max($headW, $pdf->GetStringWidth($x($head)));
+                $pdf->SetFont($F, '', 11 * $k);
+                $textW = max($textW, $pdf->GetStringWidth($x($text)));
+            }
+            $headW = min(55, $headW + 6);
+            $textW = $W - $headW;
+            $px = $L;
+            foreach ($c['rows'] as [$head, $text]) {
+                $pdf->SetFont($F, '', 11 * $k);
+                $h = swpa_gift_pdf_height($pdf, fn($m) => $m->MultiCell($textW, $lh, $x($text), 0, 'L'));
+                if ($pdf->GetY() + $h > $limit) {
+                    $pdf->AddPage();
+                }
+                $y = $pdf->GetY();
+                $pdf->SetXY($px, $y);
+                $pdf->SetFont($F, 'B', 11 * $k);
+                $pdf->Cell($headW, $lh, $x($head), 0, 0);
+                $pdf->SetFont($F, '', 11 * $k);
+                $pdf->SetXY($px + $headW, $y);
+                $pdf->MultiCell($textW, $lh, $x($text), 0, 'L');
+            }
+        }
+    };
 
     // hint, consents, documents: at the bottom of the page
-    $bx = $cert ? 22 : $L;
-    $bw = $cert ? 166 : $W;
-    $tail = function (SWPA_PDF $p) use ($c, $k, $t, $x, $F, $bx, $bw, $gray, $blue) {
+    $bx = $cert ? 40 : $L;                          // certificate: a narrow column is easier to read
+    $bw = $cert ? 130 : $W;
+    [$hintPt, $hintLh, $smallPt] = $cert ? [8.8, 3.9, 8] : [10.5, 4.7, 9];
+    $tail = function (SWPA_PDF $p) use ($c, $k, $t, $x, $F, $bx, $bw, $blue, $cert, $hintPt, $hintLh, $smallPt) {
         $p->SetX($bx);
-        $p->SetFont($F, '', 10.5 * $k);
-        $p->MultiCell($bw, 4.7 * $k, $x($c['hint']), 0, 'L');
-        if ($c['consents']) {
+        $p->SetFont($F, '', $hintPt * $k);
+        $p->MultiCell($bw, $hintLh * $k, $x($c['hint']), 0, $cert ? 'J' : 'L');
+        if ($c['consents'] && $cert) {              // one justified paragraph instead of two columns
             $p->Ln(2.5 * $k);
             $p->SetX($bx);
-            $p->SetFont($F, 'B', 9 * $k);
+            $p->SetFont($F, 'B', $smallPt * $k);
             $p->Cell($bw, 4.4 * $k, $x($t('Bei der Anmeldung für dich bestätigt', 'Confirmed for you at registration')), 0, 1);
-            $p->SetFont($F, '', 9 * $k);
+            $p->SetX($bx);
+            $p->SetFont($F, '', $smallPt * $k);
+            $p->MultiCell($bw, 3.9 * $k, $x(implode(' • ', $c['consents'])), 0, 'J');
+        } elseif ($c['consents']) {
+            $p->Ln(2.5 * $k);
+            $p->SetX($bx);
+            $p->SetFont($F, 'B', $smallPt * $k);
+            $p->Cell($bw, 4.4 * $k, $x($t('Bei der Anmeldung für dich bestätigt', 'Confirmed for you at registration')), 0, 1);
+            $p->SetFont($F, '', $smallPt * $k);
             foreach (array_chunk($c['consents'], 2) as $pair) {
                 $y = $p->GetY();
                 $end = $y;
@@ -389,7 +444,7 @@ function swpa_gift_pdf_draw(array $c, float $k, bool $anyway): ?SWPA_PDF {
             $p->Ln(1.5 * $k);
             foreach ($c['links'] as [$label, $url]) {
                 $line = $x("$label: $url");
-                for ($pt = 9 * $k; $pt > 5; $pt -= 0.5) {
+                for ($pt = $smallPt * $k; $pt > 5; $pt -= 0.5) {
                     $p->SetFont($F, '', $pt);
                     if ($p->GetStringWidth($line) <= $bw - 2) {
                         break;
@@ -403,6 +458,13 @@ function swpa_gift_pdf_draw(array $c, float $k, bool $anyway): ?SWPA_PDF {
         }
     };
     $h = swpa_gift_pdf_height($pdf, $tail);
+    if ($cert) {                                    // centre the main part between the header and the small print
+        $free = $limit - $h - $pdf->GetY() - swpa_gift_pdf_height($pdf, $main);
+        if ($free > 4 * $k) {
+            $pdf->SetY($pdf->GetY() + min($free / 2, $free - 4 * $k));
+        }
+    }
+    $main($pdf);
     if ($pdf->GetY() + 4 * $k + $h > $limit) {
         if (!$anyway) {
             return null;
