@@ -24,6 +24,23 @@
     var btn = form.querySelector('.swpa-submit');
     var done = form.nextElementSibling && form.nextElementSibling.classList.contains('swpa-done') ? form.nextElementSibling : null;
     var shirts = initShirts();
+    var giftBox = form.elements.gift;   // only when the event offers gift tickets
+    function isGift() { return !!giftBox && giftBox.checked; }
+    function applyGift() {
+      var on = isGift();
+      form.querySelectorAll('.swpa-gift-only').forEach(function (box) {
+        box.hidden = !on;
+        box.querySelectorAll('input, textarea').forEach(function (el) { el.disabled = !on; });
+      });
+      form.querySelectorAll('[data-gift-text]').forEach(function (el) {
+        if (el.dataset.plain === undefined) el.dataset.plain = el.textContent;
+        el.textContent = on ? el.dataset.giftText : el.dataset.plain;
+      });
+      // the browser must not fill the gifted person's name with the giver's own
+      [['first', 'given-name'], ['last', 'family-name']].forEach(function (f) {
+        if (form.elements[f[0]]) form.elements[f[0]].setAttribute('autocomplete', on ? 'off' : f[1]);
+      });
+    }
 
     /* Event shirts: rows (cut, size, text) added with a button; the text is shown live on the back mockup. */
     function initShirts() {
@@ -122,6 +139,7 @@
     }
 
     function update() {
+      applyGift();
       var days = {}, tourDays = {}, sum = 0;
       items.forEach(function (cb) {
         var g = cb.dataset.group, d = cb.dataset.day;
@@ -150,8 +168,8 @@
         if (cb.dataset.ddhf === '1') need.ddhf = true;
         if (cb.dataset.liga === '1') need.liga = true;
       });
-      form.querySelectorAll('[data-when]').forEach(function (box) {
-        var on = !!need[box.dataset.when];
+      form.querySelectorAll('[data-when], [data-nogift]').forEach(function (box) {
+        var on = (!box.dataset.when || !!need[box.dataset.when]) && !(isGift() && box.hasAttribute('data-nogift'));
         box.hidden = !on;
         box.querySelectorAll('input').forEach(function (el) { el.disabled = !on; });
       });
@@ -185,8 +203,10 @@
     var billTouched = false;
     if (bill) bill.addEventListener('input', function () { billTouched = bill.value.trim() !== ''; });
     function syncBill() {
-      if (bill && !billTouched) bill.value = ((first ? first.value : '') + ' ' + (last ? last.value : '')).trim();
+      // gift: the invoice goes to the giver, whose name is not the participant's
+      if (bill && !billTouched) bill.value = isGift() ? '' : ((first ? first.value : '') + ' ' + (last ? last.value : '')).trim();
     }
+    if (giftBox) giftBox.addEventListener('change', syncBill);
     if (first) first.addEventListener('input', syncBill);
     if (last) last.addEventListener('input', syncBill);
 
@@ -290,7 +310,7 @@
         if (miss.length) { showErrors(miss); return; }
         b.disabled = true;
         fetch(waitBox.dataset.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-          body: JSON.stringify({ event: d.event, lang: d.lang, first: d.first, last: d.last, email: d.email, note: noteEl.value, website: d.website || '', page: location.href.split('#')[0] }) })
+          body: JSON.stringify({ event: d.event, lang: d.lang, first: d.first, last: d.last, email: d.email, note: noteEl.value, website: d.website || '', gift: d.gift || '', page: location.href.split('#')[0] }) })
           .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
           .then(function (res) {
             if (res && res.ok) {
@@ -334,11 +354,12 @@
             form.hidden = true;
             if (done) {
               done.textContent = res.message;
-              if (res.download) {
+              var docs = res.downloads || (res.download ? [{ url: res.download, label: res.download_label }] : []);
+              docs.forEach(function (d) {
                 var p = document.createElement('p'), a = document.createElement('a');
-                a.href = res.download; a.className = 'swpa-download'; a.textContent = '⬇ ' + (res.download_label || 'PDF');
+                a.href = d.url; a.className = 'swpa-download'; a.textContent = '⬇ ' + (d.label || 'PDF');
                 p.appendChild(a); done.appendChild(p);
-              }
+              });
               if (res.girocode) { done.appendChild(girocodeBox(res.girocode)); }
               done.hidden = false;
               done.scrollIntoView({ behavior: 'smooth', block: 'center' });

@@ -116,6 +116,9 @@ function swpa_admin_filtered(array $cfg, array $f): array {
         if (($f['item'] ?? '') !== '' && !in_array($f['item'], $r['data']['items'] ?? [], true)) {
             continue;
         }
+        if ((($f['gift'] ?? '') === 'yes' && !swpa_gift($r)) || (($f['gift'] ?? '') === 'no' && swpa_gift($r))) {
+            continue;
+        }
         $cash = ($r['data']['payment'] ?? '') === 'cash';
         if ((($f['pay'] ?? '') === 'cash' && !$cash) || (($f['pay'] ?? '') === 'transfer' && $cash)) {
             continue;
@@ -141,8 +144,46 @@ function swpa_admin_filtered(array $cfg, array $f): array {
 function swpa_admin_filters_from_request(): array {
     $g = fn($k) => sanitize_text_field(wp_unslash((string) ($_REQUEST[$k] ?? '')));
     return ['status' => $g('status') ?: 'registered', 'paid' => $g('paid'), 'type' => $g('type'), 'role' => $g('role'), 'item' => $g('item'), 's' => $g('s'),
-            'pay' => $g('pay'), 'checkin' => $g('checkin'), 'club' => trim($g('club'))];
+            'pay' => $g('pay'), 'checkin' => $g('checkin'), 'club' => trim($g('club')), 'gift' => $g('gift')];
 }
+
+/** Show gift fields and columns for this event: switch on, or there already are gift tickets. */
+function swpa_admin_has_gifts(array $cfg): bool {
+    if (!empty($cfg['gift'])) {
+        return true;
+    }
+    foreach (swpa_reg_ids($cfg['id']) as $id) {
+        if (swpa_gift(swpa_reg_get($id))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Reminder for the check-in: the gifted person has not confirmed consents and photo choice themselves yet. */
+function swpa_admin_gift_todo(array $r): string {
+    $g = swpa_gift($r);
+    return $g && empty($g['checked']) && $r['status'] !== 'cancelled' ? 'Geschenk: Zustimmungen und Foto kurz bestätigen lassen' : '';
+}
+
+function swpa_admin_gift_pdf_url(int $id): string {
+    return wp_nonce_url(admin_url('admin-post.php?action=swpa_gift_pdf&id=' . $id), 'swpa_gift_pdf_' . $id);
+}
+
+add_action('admin_post_swpa_gift_pdf', function () {
+    swpa_admin_check();
+    $id = (int) ($_GET['id'] ?? 0);
+    check_admin_referer('swpa_gift_pdf_' . $id);
+    $pdf = swpa_gift_pdf($id);
+    if ($pdf === null) {
+        wp_die('Kein Geschenkticket.');
+    }
+    nocache_headers();
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: inline; filename="' . swpa_gift_filename(swpa_reg_get($id)) . '"');
+    echo $pdf; // phpcs:ignore WordPress.Security.EscapeOutput -- binary PDF
+    exit;
+});
 
 /** Sortable columns of the ticket list (key => [label, sort type]); sorting happens client-side in admin.js. */
 const SWPA_LIST_COLS = [
@@ -220,6 +261,10 @@ function swpa_admin_list_page(): void {
         . '>Überweisung</option><option value="cash"' . selected($f['pay'], 'cash', false) . '>bar</option></select>';
     echo '<select name="checkin"><option value="">Check-in: alle</option><option value="yes"' . selected($f['checkin'], 'yes', false)
         . '>eingecheckt</option><option value="no"' . selected($f['checkin'], 'no', false) . '>nicht eingecheckt</option></select>';
+    if (swpa_admin_has_gifts($cfg)) {
+        echo '<select name="gift"><option value="">Geschenk: alle</option><option value="yes"' . selected($f['gift'], 'yes', false)
+            . '>nur Geschenke</option><option value="no"' . selected($f['gift'], 'no', false) . '>ohne Geschenke</option></select>';
+    }
     echo '<select name="club"><option value="">alle Vereine</option>';
     $clubs = swpa_admin_clubs($cfg);
     if ($f['club'] !== '' && !in_array(mb_strtolower($f['club']), array_map('mb_strtolower', $clubs), true)) {
@@ -275,7 +320,7 @@ function swpa_admin_list_page(): void {
         echo '<tr data-id="' . (int) $r['id'] . '"' . ($r['status'] === 'cancelled' ? ' class="swpa-cancelled"' : '') . '>'
             . '<th class="check-column"><input type="checkbox" name="ids[]" value="' . (int) $r['id'] . '"></th>'
             . '<td' . $ds($r['invoice']['number'] ?? '') . '>' . esc_html($r['invoice']['number'] ?? '–') . '</td>'
-            . '<td' . $ds($name) . '><a href="' . esc_url($edit) . '"><strong>' . esc_html($name) . '</strong></a>' . (!empty($r['test']) ? ' <span class="swpa-test-tag">TEST</span>' : '') . '<br><small>' . esc_html($d['email'] ?? '') . '</small></td>'
+            . '<td' . $ds($name) . '><a href="' . esc_url($edit) . '"><strong>' . esc_html($name) . '</strong></a>' . (!empty($r['test']) ? ' <span class="swpa-test-tag">TEST</span>' : '') . (swpa_gift($r) ? ' <span class="swpa-gift-tag">Geschenk</span>' : '') . '<br><small>' . esc_html($d['email'] ?? '') . (swpa_gift($r) ? ' (schenkende Person)' : '') . '</small></td>'
             . '<td' . $ds($d['club'] ?? '') . '>' . esc_html($d['club'] ?? '') . '</td>'
             . '<td' . $ds($type) . '>' . esc_html($type) . '</td>'
             . '<td class="swpa-roles"' . $ds(swpa_role_labels($roles)) . '>' . swpa_role_badges($cfg, $r, $roles) . '</td>'
@@ -284,7 +329,8 @@ function swpa_admin_list_page(): void {
             . '<td' . $ds($pay) . '>' . esc_html($pay) . '</td>'
             . '<td' . $ds($r['total'] <= 0 ? -1 : (int) $r['paid']) . '>' . swpa_admin_toggle($r, 'paid') . swpa_pay_list_note($r, $paySums[$r['id']] ?? 0) . '</td>'
             . '<td' . $ds($status) . '>' . esc_html($status) . '</td>'
-            . '<td' . $ds((int) $r['checkin']) . '>' . swpa_admin_toggle($r, 'checkin') . '</td>'
+            . '<td' . $ds((int) $r['checkin']) . '>' . swpa_admin_toggle($r, 'checkin')
+            . (swpa_admin_gift_todo($r) !== '' ? '<br><small class="swpa-gift-todo">' . esc_html(swpa_admin_gift_todo($r)) . '</small>' : '') . '</td>'
             . '<td' . $ds($ts ?: 0) . ' class="swpa-date">' . esc_html($ts ? date('d.m.Y H:i', $ts) : '') . '</td>'
             . '<td><a href="' . esc_url($edit) . '">Bearbeiten</a>'
             . ' | <a class="swpa-maillink" href="' . esc_url(swpa_admin_url('swpa-mail', ['event' => $cfg['id'], 'ids' => $r['id']])) . '">E-Mail</a>'
@@ -536,6 +582,10 @@ function swpa_admin_edit_page(): void {
             echo '<p class="swpa-meta">Frühere Rechnungen: ' . esc_html(implode(', ', array_map(fn($h) => "{$h['number']} (" . swpa_money((float) ($h['total'] ?? 0)) . ", ersetzt {$h['replaced']})", $hist))) . '</p>';
         }
     }
+    $gift = $reg ? swpa_gift($reg) : null;
+    if ($reg && swpa_admin_gift_todo($reg) !== '') {
+        echo '<div class="notice notice-warning inline"><p>' . esc_html(swpa_admin_gift_todo($reg)) . '.</p></div>';
+    }
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="swpa-edit">';
     wp_nonce_field('swpa_save');
     echo '<input type="hidden" name="action" value="swpa_save"><input type="hidden" name="id" value="' . (int) $id . '"><input type="hidden" name="event" value="' . (int) $cfg['id'] . '">';
@@ -575,7 +625,7 @@ function swpa_admin_edit_page(): void {
     echo '<label><span>Interne Notiz</span><textarea name="admin_note" rows="3">' . esc_textarea($reg['admin_note'] ?? '') . '</textarea></label>';
     echo '</fieldset>';
 
-    echo '<fieldset><legend>Person</legend>' . $in('first', 'Vorname') . $in('last', 'Nachname') . $in('email', 'E-Mail', 'email')
+    echo '<fieldset><legend>Person</legend>' . $in('first', 'Vorname') . $in('last', 'Nachname') . $in('email', $gift ? 'E-Mail der schenkenden Person' : 'E-Mail', 'email')
         . $in('nationality', 'Nationalität') . $in('club', 'Verein') . $in('hr_id', 'HEMA-Ratings-ID');
     if (swpa_event_emergency($cfg) || !empty($d['ec_name']) || !empty($d['ec_phone'])) {
         echo $in('ec_name', 'Notfallkontakt: Name') . $in('ec_phone', 'Notfallkontakt: Telefon', 'tel');
@@ -590,7 +640,29 @@ function swpa_admin_edit_page(): void {
     echo '<label><span>Anmerkung der Person</span><textarea name="note" rows="3">' . esc_textarea($d['note'] ?? '') . '</textarea></label></fieldset>';
 
     echo '<fieldset><legend>Rechnungsadresse</legend>' . $in('bill_name', 'Name / Firma') . $in('bill_street', 'Straße') . $in('bill_zip', 'PLZ')
-        . $in('bill_city', 'Ort') . $in('bill_country', 'Land') . '</fieldset></div>';
+        . $in('bill_city', 'Ort') . $in('bill_country', 'Land') . '</fieldset>';
+    if ($gift || !empty($cfg['gift'])) {
+        echo '<fieldset class="swpa-gift-edit"><legend>Geschenk</legend><input type="hidden" name="gift_form" value="1">'
+            . '<label class="swpa-inline"><input type="checkbox" name="gift" value="1"' . checked((bool) $gift, true, false) . '> Geschenkticket (die Person oben ist die beschenkte)</label>'
+            . '<label><span>Geschenk von</span><input type="text" name="gift_from" maxlength="' . SWPA_GIFT_FROM_MAX . '" value="' . esc_attr((string) ($gift['from'] ?? '')) . '"></label>'
+            . '<label><span>Gruß</span><textarea name="gift_msg" rows="3" maxlength="' . SWPA_GIFT_MSG_MAX . '">' . esc_textarea((string) ($gift['msg'] ?? '')) . '</textarea></label>'
+            . '<label><span>Aussehen der Bestätigung</span><select name="gift_design">';
+        foreach (SWPA_GIFT_DESIGNS as $k => [$de]) {
+            echo '<option value="' . $k . '"' . selected($gift['design'] ?? '', $k, false) . '>' . esc_html($de) . '</option>';
+        }
+        echo '</select></label><label><span>E-Mail der beschenkten Person (freiwillig)</span><input type="email" name="gift_email" value="' . esc_attr((string) ($gift['email'] ?? '')) . '"></label>'
+            . '<p class="description">Leer = alle E-Mails gehen an die schenkende Person. Ausgefüllt = Infos zum Event (E-Mails ohne Anhang und ohne Geldangaben) gehen an die beschenkte Person, Rechnung und Zahlung weiter an die schenkende.</p>'
+            . '<label class="swpa-inline"><input type="checkbox" name="gift_checked" value="1"' . checked(!empty($gift['checked']), true, false) . '> Zustimmungen und Foto von der beschenkten Person bestätigt (Foto/Video unten eintragen)</label>';
+        if ($gift && ($gift['consent_by'] ?? '') !== '') {
+            echo '<p class="swpa-meta">Zustimmungen bei der Anmeldung im Auftrag abgegeben von ' . esc_html($gift['consent_by'])
+                . ($gift['consent_at'] !== '' ? ' am ' . esc_html(date_i18n('d.m.Y H:i', strtotime($gift['consent_at']))) : '') . '.</p>';
+        }
+        if ($gift) {
+            echo '<p><a class="button" href="' . esc_url(swpa_admin_gift_pdf_url($reg['id'])) . '">Ticketbestätigung ohne Preis (PDF)</a></p>';
+        }
+        echo '</fieldset>';
+    }
+    echo '</div>';
 
     // items per day
     echo '<fieldset class="swpa-items"><legend>Positionen</legend><div class="swpa-cols">';
@@ -799,6 +871,10 @@ add_action('admin_post_swpa_csv', function () {
         $head[] = 'Zustimmung: ' . mb_strimwidth($c['de'], 0, 40, '…');
     }
     array_push($head, 'Shirts', 'Notfallkontakt', 'Notfalltelefon', 'Rabattcode', 'Zahlung', 'Betrag', 'Bezahlt', 'Check-in', 'Rechnungsname', 'Straße', 'PLZ', 'Ort', 'Land', 'Anmerkung', 'Interne Notiz', 'Sprache', 'Rollen', 'Zahlstatus', 'Eingegangen (Bank)', 'Rest offen', 'Zahlungsfrist');
+    $gifts = swpa_admin_has_gifts($cfg);
+    if ($gifts) {   // at the end, so that the other columns stay where they are; "E-Mail" is then the giver's address
+        array_push($head, 'Geschenk', 'Geschenk von', 'Gruß', 'E-Mail beschenkte Person', 'Zustimmungen durch', 'Zustimmungen am', 'Geschenk: beim Check-in bestätigt');
+    }
     $paySums = swpa_pay_alloc_sums();
     $rows = [$head];
     foreach (swpa_reg_ids($cfg['id']) as $id) {
@@ -823,6 +899,11 @@ add_action('admin_post_swpa_csv', function () {
         $ps = swpa_pay_state($r, $paySums[$id] ?? 0);
         array_push($row, swpa_pay_state_word($ps), number_format($ps['alloc'] / 100, 2, ',', ''), number_format($ps['rest'] / 100, 2, ',', ''),
                    !empty($ps['due']) ? wp_date('d.m.Y', $ps['due']) : '');
+        if ($gifts) {
+            $g = swpa_gift($r);
+            array_push($row, $g ? 'ja' : '', $g['from'] ?? '', $g['msg'] ?? '', $g['email'] ?? '', $g['consent_by'] ?? '', $g['consent_at'] ?? '',
+                       $g ? (!empty($g['checked']) ? 'ja' : 'nein') : '');
+        }
         $rows[] = $row;
     }
     nocache_headers();
@@ -947,7 +1028,8 @@ function swpa_shirts_overview_rows(array $cfg): array {
         $tds ? ['Fechter', 'Spruch', 'Name auf Shirt'] : ['Text hinten'], ['Preis', 'Bezahlt', 'Test'])];
     foreach (swpa_shirt_rows($cfg) as $r) {
         $d = $r['reg']['data'];
-        $rows[] = array_merge([$r['reg']['invoice']['number'] ?? '', $d['last'] ?? '', $d['first'] ?? '', $d['club'] ?? '', $d['email'] ?? '', $r['cut'], $r['size']],
+        $rows[] = array_merge([$r['reg']['invoice']['number'] ?? '', $d['last'] ?? '', $d['first'] ?? '', $d['club'] ?? '',
+            swpa_gift($r['reg']) ? (swpa_reg_participant_email($r['reg']) ?: ($d['email'] ?? '') . ' (schenkende Person)') : ($d['email'] ?? ''), $r['cut'], $r['size']],
             $tds ? [$r['fechter'], $r['spruch'], $r['spruch'] === 3 ? $r['name'] : ''] : [$r['name']],
             [number_format($r['price'], 2, ',', ''), $r['reg']['paid'] ? 'ja' : 'nein', !empty($r['reg']['test']) ? 'ja' : '']);
     }
@@ -1099,12 +1181,16 @@ function swpa_admin_mail_page(): void {
     echo '</p><input type="hidden" name="event" value="' . (int) $cfg['id'] . '"></form>';
     if ($preview) {
         echo '<h3>' . count($rcpt) . ' Empfänger*innen</h3><ul class="swpa-rcpt">';
+        $event_info = !$attach && $mode !== 'unpaid';   // gifts: only such mails may go to the gifted person
         foreach ($rcpt as $r) {
-            echo '<li>' . esc_html("{$r['data']['first']} {$r['data']['last']} <{$r['data']['email']}>") . '</li>';
+            [$to] = swpa_mail_render($subject, $body, $cfg, $r, $event_info);
+            $note = swpa_gift($r) ? ($to === $r['data']['email'] ? ' (Geschenk: an die schenkende Person)' : ' (Geschenk: an die beschenkte Person)') : '';
+            echo '<li>' . esc_html("{$r['data']['first']} {$r['data']['last']} <$to>$note") . '</li>';
         }
         echo '</ul>';
         if ($rcpt) {
-            echo '<h3>Vorschau (erste Person)</h3><pre class="swpa-preview">' . esc_html(swpa_mail_placeholders($subject, $cfg, $rcpt[0]) . "\n\n" . swpa_mail_placeholders($body, $cfg, $rcpt[0])) . '</pre>';
+            [, $s1, $b1] = swpa_mail_render($subject, $body, $cfg, $rcpt[0], $event_info);
+            echo '<h3>Vorschau (erste Person)</h3><pre class="swpa-preview">' . esc_html($s1 . "\n\n" . $b1) . '</pre>';
         }
     }
     echo '</div>';
@@ -1134,8 +1220,8 @@ add_action('admin_post_swpa_mail_send', function () {
         if (!empty($_POST['attach']) && $r['invoice']) {
             $files[] = swpa_invoice_pdf_file($r['id']);
         }
-        $subj = swpa_mail_placeholders($subject, $cfg, $r);
-        $ok = wp_mail($r['data']['email'], $subj, swpa_mail_placeholders($body, $cfg, $r), $headers, array_filter($files));
+        [$to, $subj, $text] = swpa_mail_render($subject, $body, $cfg, $r, empty($_POST['attach']) && $mode !== 'unpaid');
+        $ok = wp_mail($to, $subj, $text, $headers, array_filter($files));
         foreach (array_filter($files) as $f) {
             @unlink($f);
             @rmdir(dirname($f));

@@ -203,3 +203,16 @@ fieldset > .swpa-field.swpa-wide { margin-top: 1em; }
 .swpa-girocode-info dl { display: grid; grid-template-columns: auto 1fr; gap: .15em .8em; margin: 0; font-size: .95em; }
 .swpa-girocode-info dt { color: #555; }
 .swpa-girocode-info dd { margin: 0; overflow-wrap: anywhere; }
+
+/* gift ticket and HEMA Ratings help */
+.swpa-form .swpa-gift-only[hidden], .swpa-form [data-nogift][hidden] { display: none; }
+.swpa-gift-toggle { font-weight: 700; }
+.swpa-gift-box { display: flex; flex-direction: column; gap: .9em; margin-top: 1em; padding: .2em 0 0 .9em; border-left: 3px solid var(--swpa-accent); }
+.swpa-gift-box .swpa-question, .swpa-gift-box .swpa-hint { margin: 0; }
+.swpa-gift-note { border-left: 3px solid var(--swpa-accent); padding-left: .9em; }
+.swpa-hr { min-width: 0; }
+.swpa-hr small { overflow-wrap: anywhere; }
+.swpa-hrhelp { margin-top: .3em; font-size: .85em; color: #5a6570; overflow-wrap: anywhere; }
+.swpa-hrhelp summary { cursor: pointer; color: var(--swpa-accent); font-weight: 600; }
+.swpa-hrhelp ol { margin: .4em 0; padding-left: 1.3em; }
+.swpa-hrhelp p { margin: 0; }

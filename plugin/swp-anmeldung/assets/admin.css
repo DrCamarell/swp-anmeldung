@@ -83,3 +83,6 @@
 .swpa-pay-txinfo th { text-align: left; padding: 3px 16px 3px 0; font-weight: 600; }
 .swpa-pay-txinfo td { padding: 3px 0; }
 .swpa-paynote.swpa-overdue { color: #b32d2e; font-weight: 600; }
+.swpa-admin .swpa-gift-tag { background: #eef0fb; color: #1f2d5c; border-radius: 10px; padding: 1px 7px; font-size: 11px; }
+.swpa-admin .swpa-gift-todo { display: block; color: #996800; max-width: 14em; }
+.swpa-admin .swpa-gift-edit input[type=email], .swpa-admin .swpa-gift-edit textarea { width: 100%; }

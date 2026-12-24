@@ -103,6 +103,8 @@ function swpa_event_template(): array {
              'en' => 'I agree that my data is used for planning the event and that I am contacted by e-mail about updates (no spam, we promise).'],
         ],
         'hr_ask' => true,   // ask for the HEMA Ratings ID
+        'gift' => false,   // offer gift tickets (checkbox "this is a gift" in the form)
+        'gift_hint_de' => '', 'gift_hint_en' => '',   // hint on the gift confirmation; empty = default text (gift.php)
         'emergency' => true,   // ask for an emergency contact (with tournament/workshop)
         'emergency_optional' => true,   // the emergency contact may be left empty (if filled in, name and a valid phone number are needed)
         'shirt'    => ['module' => 'tds'] + swpa_shirt_defaults(),
@@ -439,6 +441,9 @@ function swpa_event_sanitize(array $raw, array $old): array {
         'emergency' => !empty($raw['emergency']),
         'emergency_optional' => !empty($raw['emergency_optional']),
         'hr_ask' => !empty($raw['hr_ask']),
+        'gift' => !empty($raw['gift']),
+        'gift_hint_de' => swpa_gift_hint_clean($raw['gift_hint_de'] ?? '', SWPA_GIFT_HINT_DE),
+        'gift_hint_en' => swpa_gift_hint_clean($raw['gift_hint_en'] ?? '', SWPA_GIFT_HINT_EN),
         'info_de' => $area($raw['info_de'] ?? ''), 'info_en' => $area($raw['info_en'] ?? ''),
         'pay_days' => max(0, min(90, (int) ($raw['pay_days'] ?? 14))),
         'privacy_url' => esc_url_raw(wp_unslash((string) ($raw['privacy_url'] ?? ''))),

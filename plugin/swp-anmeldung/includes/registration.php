@@ -5,8 +5,8 @@ defined('ABSPATH') || exit;
 
 const SWPA_TYPES_EN = ['participant' => 'participant', 'instructor' => 'instructor', 'orga' => 'organiser', 'helper' => 'helper / judge'];
 
-/** Validate the participant input. Returns [data, errors]. */
-function swpa_reg_validate(array $cfg, array $in, string $lang): array {
+/** Validate the participant input. Returns [data, errors]. Gift fields are only taken from the public form ($backend: see swpa_reg_save_admin). */
+function swpa_reg_validate(array $cfg, array $in, string $lang, bool $backend = false): array {
     $e = [];
     $t = fn($de, $en) => swpa_t($lang, $de, $en);
     $s = fn($k, $max = 120) => mb_substr(trim(sanitize_text_field((string) ($in[$k] ?? ''))), 0, $max);
@@ -145,9 +145,17 @@ function swpa_reg_validate(array $cfg, array $in, string $lang): array {
             $e['q_' . $q['key']] = $t('Bitte beantworten: ', 'Please answer: ') . swpa_t($lang, $q['de'], $q['en']);
         }
     }
+    // gift ticket: only if the event offers it (the server decides, not the form)
+    if (!$backend && !empty($cfg['gift']) && !empty($in['gift'])) {
+        $d['gift'] = swpa_gift_input($in);
+    }
     $given = (array) ($in['consents'] ?? []);
     foreach ($cfg['consents'] as $c) {
         $v = (string) ($given[$c['key']] ?? '');
+        if (isset($d['gift']) && swpa_consent_is_photo($c)) {
+            $d['consents'][$c['key']] = 'no';   // the gifted person decides about photos at check-in
+            continue;
+        }
         if (!swpa_consent_relevant($cfg, $c, $d['items'])) {
             // not needed for this selection (e.g. results transfer without a matching tournament): not asked, stored as not given
             $d['consents'][$c['key']] = ($c['type'] ?? 'check') === 'yesno' ? '' : 'no';
@@ -378,6 +386,10 @@ function swpa_reg_create(array $cfg, array $in, string $lang): array {
         if ($disc && $disc['max'] > 0 && swpa_code_uses($cfg['id'], $disc['code']) >= $disc['max']) {
             return ['ok' => false, 'errors' => ['code' => swpa_t($lang, 'Der Rabattcode ist schon aufgebraucht.', 'The discount code has already been used up.')]];
         }
+        if (isset($d['gift'])) {   // who gave the consents for the gifted person, and when
+            $d['gift']['consent_by'] = ($d['bill_name'] ?: $d['gift']['from']) ?: $d['email'];
+            $d['gift']['consent_at'] = current_time('mysql');
+        }
         $id = wp_insert_post(['post_type' => 'swpa_reg', 'post_status' => 'publish',
                               'post_title' => "{$d['last']}, {$d['first']}"], true);
         if (is_wp_error($id)) {
@@ -528,9 +540,22 @@ function swpa_reg_price_basis(array $data, string $type, $override): array {
  */
 function swpa_reg_save_admin(array $cfg, int $id, array $in): array {
     $lang = swpa_lang($in['lang'] ?? 'de');
-    [$d, $e] = swpa_reg_validate($cfg, $in, 'de');
+    [$d, $e] = swpa_reg_validate($cfg, $in, 'de', true);
     $e = array_intersect_key($e, array_flip(['first', 'last', 'email', 'code', 'shirts']));   // backend: shirts also after the order deadline
     $oldReg = $id ? swpa_reg_get($id) : null;
+    $oldGift = $oldReg ? swpa_gift($oldReg) : null;
+    if (isset($in['gift_form'])) {   // the form had the gift fields
+        if (!empty($in['gift']) && (!empty($cfg['gift']) || $oldGift)) {
+            $d['gift'] = swpa_gift_input($in, true);
+            $d['gift']['consent_by'] = (string) ($oldGift['consent_by'] ?? '');
+            $d['gift']['consent_at'] = (string) ($oldGift['consent_at'] ?? '');
+            if ($d['gift']['email'] === '' && trim((string) ($in['gift_email'] ?? '')) !== '') {
+                $e['gift_email'] = 'Die E-Mail der beschenkten Person ist ungültig.';
+            }
+        }
+    } elseif ($oldGift) {
+        $d['gift'] = $oldGift;
+    }
     $oldDisc = $oldReg['data']['discount'] ?? null;
     // keep the stored discount when the code is unchanged (also if it was removed from the event meanwhile)
     if ($oldDisc && swpa_code_norm((string) ($in['code'] ?? $oldDisc['code'])) === $oldDisc['code']) {
@@ -682,7 +707,7 @@ function swpa_lang_part(string $text, string $lang): string {
     return trim(count($parts) === 2 ? $parts[$lang === 'en' ? 1 : 0] : $text);
 }
 
-function swpa_mail_placeholders(string $text, array $cfg, array $reg): string {
+function swpa_mail_placeholders(string $text, array $cfg, array $reg, bool $to_gifted = false): string {
     $l = $reg['lang'];
     $set = swpa_settings();
     $t = fn($de, $en) => swpa_t($l, $de, $en);
@@ -693,8 +718,16 @@ function swpa_mail_placeholders(string $text, array $cfg, array $reg): string {
     $lines .= $t('Summe', 'Total') . ': ' . swpa_money($reg['total'], $l);
     $ref = trim(($reg['invoice']['number'] ?? '') . ' ' . ($reg['data']['last'] ?? ''));
     $bank = trim("{$set['holder']}\nIBAN: {$set['iban']}\nBIC: {$set['bic']}\n{$set['bank']}");
-    return strtr(swpa_lang_part($text, $l), [
-        '{vorname}' => $reg['data']['first'] ?? '', '{nachname}' => $reg['data']['last'] ?? '',
+    $first = (string) ($reg['data']['first'] ?? '');
+    $last = (string) ($reg['data']['last'] ?? '');
+    $text = swpa_lang_part($text, $l);
+    if (!$to_gifted && swpa_gift($reg)) {   // gift: the mail goes to the giver, so the salutation names the giver
+        $first = swpa_gift_giver($reg);
+        $last = '';
+        $text = str_replace($first === '' ? [' {nachname}', ' {vorname}'] : [' {nachname}'], '', $text);
+    }
+    return strtr($text, [
+        '{vorname}' => $first, '{nachname}' => $last,
         '{betrag}' => swpa_money($reg['total'], $l), '{rechnung}' => $reg['invoice']['number'] ?? '',
         '{event}' => swpa_t($l, $cfg['title_de'], $cfg['title_en']),
         '{positionen}' => $lines, '{bankdaten}' => $bank, '{verwendungszweck}' => $ref,
@@ -733,7 +766,10 @@ function swpa_reg_summary_text(array $cfg, array $reg): string {
     $d = $reg['data'];
     $t = fn($de, $en) => swpa_t($l, $de, $en);
     $ddhf = swpa_option_label($cfg['ddhf'], (string) ($d['ddhf'] ?? ''), $l);
-    $s = $t('Name', 'Name') . ": {$d['first']} {$d['last']}\n"
+    $gift = swpa_gift($reg);
+    $s = ($gift ? $t('Beschenkte Person', 'Gift for') : $t('Name', 'Name')) . ": {$d['first']} {$d['last']}\n"
+        . ($gift && $gift['from'] !== '' ? $t('Geschenk von', 'Gift from') . ": {$gift['from']}\n" : '')
+        . ($gift && $gift['msg'] !== '' ? $t('Gruß', 'Message') . ': ' . str_replace("\n", ' ', $gift['msg']) . "\n" : '')
         . (trim((string) ($d['nationality'] ?? '')) !== '' ? $t('Nationalität', 'Nationality') . ': ' . $d['nationality'] . "\n" : '')
         . $t('Verein', 'Club') . ": {$d['club']}\n"
         . ($ddhf ? swpa_t($l, $cfg['ddhf_label_de'] ?? 'DDHF', $cfg['ddhf_label_en'] ?? 'DDHF') . ": $ddhf\n" : '')
@@ -751,7 +787,7 @@ function swpa_reg_summary_text(array $cfg, array $reg): string {
         . (swpa_event_free($cfg) ? "\n" : $t('Zahlungsart', 'Payment') . ': ' . swpa_t($l, ...SWPA_PAYMENTS[$d['payment']]) . "\n\n")
         . (trim((string) $d['bill_name']) !== ''
             ? $t('Rechnungsadresse', 'Billing address') . ":\n{$d['bill_name']}\n{$d['bill_street']}\n{$d['bill_zip']} {$d['bill_city']}\n{$d['bill_country']}\n\n" : '')
-        . $t('Zustimmungen', 'Consents') . ":\n";
+        . $t('Zustimmungen', 'Consents') . ($gift ? $t(' (von der schenkenden Person)', ' (given by the person making the gift)') : '') . ":\n";
     foreach ($cfg['consents'] as $c) {
         if (!swpa_consent_relevant($cfg, $c, (array) ($d['items'] ?? []))) {
             continue;   // not asked for this selection
@@ -776,6 +812,9 @@ function swpa_mail_confirmation(int $id): void {
     if ($reg['invoice']) {
         $files[] = swpa_invoice_pdf_file($id);   // the invoice (every payment method); confirmation + invoice is the download on the page
     }
+    if (swpa_gift($reg)) {
+        $files[] = swpa_gift_pdf_file($id);      // second file: ticket confirmation without price, to pass on
+    }
     // bank transfer: HTML part with the GiroCode as embedded image (the text part stays as it is)
     $gc = $qrPos >= 0 ? swpa_girocode_for_reg($reg) : null;
     $hook = $gc ? swpa_girocode_mail_hook($body, $qrPos, $gc, $reg['lang']) : null;
@@ -796,10 +835,12 @@ function swpa_confirmation_content(array $cfg, array $reg): array {
     $set = swpa_settings();
     $title = swpa_t($l, $cfg['title_de'], $cfg['title_en']);
     $inv = $reg['invoice'];
-    $body = $t("Hallo {$reg['data']['first']},\n\nvielen Dank für deine Anmeldung zu $title! Hier deine Angaben:\n\n",
-               "Hi {$reg['data']['first']},\n\nthank you for registering for $title! Your details:\n\n")
+    $gift = swpa_gift($reg);
+    $body = ($gift ? swpa_gift_mail_intro($cfg, $reg)
+        : $t("Hallo {$reg['data']['first']},\n\nvielen Dank für deine Anmeldung zu $title! Hier deine Angaben:\n\n",
+             "Hi {$reg['data']['first']},\n\nthank you for registering for $title! Your details:\n\n"))
         . swpa_reg_summary_text($cfg, $reg) . "\n";
-    if ($inv) {
+    if ($inv && !$gift) {
         $body .= $t("Im Anhang findest du die Rechnung als PDF.\n\n", "Attached you will find the invoice as a PDF.\n\n");
     }
     $qrPos = -1;   // where the HTML part shows the GiroCode (see payment/girocode.php)
@@ -827,7 +868,8 @@ function swpa_confirmation_content(array $cfg, array $reg): array {
         $body = $t("*** TESTLAUF – diese Anmeldung ist ein Test und nicht gültig. Bitte nichts bezahlen. ***\n\n",
                    "*** TEST RUN – this registration is a test and not valid. Please do not pay. ***\n\n") . $body;
     }
-    return [(!empty($reg['test']) ? '[TEST] ' : '') . $t("Anmeldung $title", "Registration $title") . ($inv ? " ({$inv['number']})" : ''), $body, $qrPos];
+    $subject = $gift ? $t("Dein Geschenkticket für $title", "Your gift ticket for $title") : $t("Anmeldung $title", "Registration $title");
+    return [(!empty($reg['test']) ? '[TEST] ' : '') . $subject . ($inv ? " ({$inv['number']})" : ''), $body, $qrPos];
 }
 
 function swpa_mail_admin(int $id): void {
@@ -838,9 +880,10 @@ function swpa_mail_admin(int $id): void {
         return;
     }
     $reg['lang'] = 'de';
-    $body = (!empty($reg['test']) ? "TESTLAUF (Testmodus)\n\n" : '') . "Neue Anmeldung zu {$cfg['title_de']}:\n\n" . swpa_reg_summary_text($cfg, $reg)
-        . "\nE-Mail: {$reg['data']['email']}\n\nBackend: " . admin_url('admin.php?page=swpa&event=' . $cfg['id']) . "\n";
-    wp_mail($to, (!empty($reg['test']) ? '[TEST] ' : '') . "Neue Anmeldung {$cfg['title_de']}: {$reg['data']['first']} {$reg['data']['last']}", $body,
+    $gift = swpa_gift($reg) ? ' (Geschenk)' : '';
+    $body = (!empty($reg['test']) ? "TESTLAUF (Testmodus)\n\n" : '') . "Neue Anmeldung{$gift} zu {$cfg['title_de']}:\n\n" . swpa_reg_summary_text($cfg, $reg)
+        . "\nE-Mail" . ($gift ? ' (schenkende Person)' : '') . ": {$reg['data']['email']}\n\nBackend: " . admin_url('admin.php?page=swpa&event=' . $cfg['id']) . "\n";
+    wp_mail($to, (!empty($reg['test']) ? '[TEST] ' : '') . "Neue Anmeldung {$cfg['title_de']}: {$reg['data']['first']} {$reg['data']['last']}{$gift}", $body,
             ['Content-Type: text/plain; charset=UTF-8', 'Reply-To: ' . $reg['data']['email']]);
 }
 

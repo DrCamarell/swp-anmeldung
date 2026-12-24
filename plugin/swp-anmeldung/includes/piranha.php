@@ -189,7 +189,7 @@ function swpa_piranha_judge_rows(array $cfg, array $s): array {
         }
         $level = isset(SWPA_PIRANHA_LEVELS[$l['level']]) ? $l['level'] : '';
         $rows[] = [swpa_piranha_name($r), $level !== '' ? 'ja' : 'nein', $level, (string) $l['other'],
-                   mb_substr(trim((string) ($r['data']['club'] ?? '')), 0, 100), !empty($s['email']) ? (string) ($r['data']['email'] ?? '') : ''];
+                   mb_substr(trim((string) ($r['data']['club'] ?? '')), 0, 100), !empty($s['email']) ? swpa_reg_participant_email($r) : ''];   // gifts: never the giver's address
     }
     return $rows;
 }

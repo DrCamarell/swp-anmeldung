@@ -83,7 +83,12 @@ function swpa_invoice_reissue(int $id, ?float $old_total = null): ?array {
 
 /** FPDF uses Windows-1252 (contains €, „“, –). */
 function swpa_pdf_txt(string $s): string {
-    return (string) iconv('UTF-8', 'windows-1252//TRANSLIT', $s);
+    $out = @iconv('UTF-8', 'windows-1252//TRANSLIT', $s);
+    if ($out !== false) {
+        return $out;
+    }
+    // some iconv builds give up on the whole text for one unknown character: convert one by one and leave that one out
+    return implode('', array_map(fn($c) => (string) @iconv('UTF-8', 'windows-1252//TRANSLIT', $c), preg_split('//u', $s, -1, PREG_SPLIT_NO_EMPTY) ?: []));
 }
 
 /** PDF content as string. Language follows the registration (DE/EN). */
@@ -237,35 +242,7 @@ function swpa_invoice_render(array $c): string {
     $pdf->SetAutoPageBreak(true, $footH + 5);
     // letterhead + address window + date: drawn on the first page of every part (confirmation, invoice)
     $head = function () use ($pdf, $L, $W, $is, $x, $F, $gray, $c, $date, $place) {
-    // letterhead: lettering/name and lines right-aligned, logos to the right of it
-    $logos = array_values(array_filter([swpa_settings_image($is, 'img_logo1'), swpa_settings_image($is, 'img_logo2')]));
-    $logoH = 16;
-    $logoX = $L + $W;
-    foreach (array_reverse($logos) as $img) {
-        $sz = @getimagesize($img);
-        $w = $sz && $sz[1] > 0 ? $logoH * $sz[0] / $sz[1] : $logoH;
-        $logoX -= $w;
-        $pdf->Image($img, $logoX, 12, $w, $logoH);
-        $logoX -= 3;
-    }
-    $textR = $logos ? $logoX : $L + $W;      // right edge of the header text
-    $pdf->SetXY($L, 12);
-    $lettering = swpa_settings_image($is, 'img_lettering');
-    if ($lettering !== '' && ($sz = @getimagesize($lettering)) && $sz[1] > 0) {
-        $h = 5.5;
-        $w = min($textR - $L, $h * $sz[0] / $sz[1]);
-        $pdf->Image($lettering, $textR - $w, 12, $w, $w * $sz[1] / $sz[0]);
-        $pdf->SetY(12 + $h + 0.8);
-    } else {
-        $pdf->SetFont($F, 'B', 14);
-        $pdf->Cell($textR - $L, 6.5, $x($is['name']), 0, 1, 'R');
-    }
-    $pdf->SetFont($F, '', 9);
-    foreach (preg_split('/\R/', trim((string) $is['letter_lines'])) as $line) {
-        if (trim($line) !== '') {
-            $pdf->Cell($textR - $L, 3.8, $x(trim($line)), 0, 1, 'R');
-        }
-    }
+    swpa_pdf_letterhead($pdf, $is, $L, $W);
 
     // sender line and address window
     $pdf->SetY(max($pdf->GetY() + 8, 45));

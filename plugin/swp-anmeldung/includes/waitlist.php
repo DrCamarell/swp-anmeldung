@@ -86,7 +86,8 @@ function swpa_wait_add(array $cfg, array $in, string $lang): array {
             return ['ok' => false, 'error' => swpa_t($lang, 'Die Warteliste ist voll.', 'The waiting list is full.')];
         }
         $list[] = ['id' => wp_generate_password(10, false), 'ts' => time(), 'first' => $first, 'last' => $last, 'email' => $email,
-                   'note' => $s('note', 300), 'lang' => $lang, 'page' => $page, 'invited' => 0, 'done' => false];
+                   'note' => $s('note', 300), 'lang' => $lang, 'page' => $page, 'invited' => 0, 'done' => false]
+            + (!empty($cfg['gift']) && !empty($in['gift']) ? ['gift' => true] : []);   // name = gifted person, e-mail = giver
         swpa_wait_save($cfg['id'], $list);
         $pos = count($list);
     } finally {
@@ -102,13 +103,23 @@ function swpa_wait_open_count(int $event_id): int {
 
 /* ---------- mails ---------- */
 
+/** Gift entries carry the gifted person's name but the giver's address: do not greet the giver with that name. */
+function swpa_wait_gift_text(string $body, array $e): string {
+    if (empty($e['gift'])) {
+        return $body;
+    }
+    $name = trim($e['first'] . ' ' . $e['last']);
+    return str_replace(["Hallo {$e['first']},\n\n", "Hello {$e['first']},\n\n"],
+        ["Hallo,\n\nes geht um das Geschenkticket für $name.\n\n", "Hello,\n\nthis is about the gift ticket for $name.\n\n"], $body);
+}
+
 function swpa_wait_mail_confirm(array $cfg, array $e): void {
     $lang = $e['lang'];
     $title = swpa_t($lang, $cfg['title_de'], $cfg['title_en'] ?: $cfg['title_de']);
     $body = swpa_t($lang,
         "Hallo {$e['first']},\n\ndu stehst jetzt auf der Warteliste für „{$title}“. Sobald ein Platz frei wird, melden wir uns bei dir per E-Mail; dann kannst du dich ganz normal anmelden. Ein Platz ist bis dahin nicht reserviert.\n\nViele Grüße\ndas Orga-Team",
         "Hello {$e['first']},\n\nyou are now on the waiting list for \"$title\". As soon as a place becomes free we will e-mail you; you can then register as usual. No place is reserved until then.\n\nBest regards\nthe organising team");
-    wp_mail($e['email'], swpa_t($lang, "Warteliste: $title", "Waiting list: $title"), $body, swpa_mail_headers());
+    wp_mail($e['email'], swpa_t($lang, "Warteliste: $title", "Waiting list: $title"), swpa_wait_gift_text($body, $e), swpa_mail_headers());
 }
 
 /** Invitation text; {link} = form page. */
@@ -120,7 +131,7 @@ function swpa_wait_invite_text(array $cfg, array $e): array {
     $body = swpa_t($lang,
         "Hallo {$e['first']},\n\nbei „{$title}“ ist ein Platz frei geworden. Du kannst dich jetzt hier anmelden:\n$link\n\nBitte melde dich möglichst bald an, wir können den Platz nicht lange freihalten; sonst geht er an die nächste Person auf der Warteliste.\n\nViele Grüße\ndas Orga-Team",
         "Hello {$e['first']},\n\na place has become free for \"$title\". You can register here now:\n$link\n\nPlease register soon – we cannot hold the place for long; otherwise it goes to the next person on the waiting list.\n\nBest regards\nthe organising team");
-    return [$subject, $body];
+    return [$subject, swpa_wait_gift_text($body, $e)];
 }
 
 /** Invite one entry (mail + mark). Returns true when the mail was sent. */

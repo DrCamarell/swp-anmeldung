@@ -75,17 +75,31 @@ function swpa_shortcode($atts): string {
                                                        'Your price adapts to your selection (tournaments, workshops, extras). You see the total below and while you choose.') . '</div></div>';
     }
 
-    // person
-    $out .= '<fieldset><legend>' . $t('Teilnehmer*in', 'Participant') . '</legend><div class="swpa-grid">'
+    // person (gift tickets: form.js swaps the texts marked with data-gift-text and shows the .swpa-gift-only parts)
+    $giftOn = !empty($cfg['gift']);
+    $swap = fn($plain, $gifted) => $giftOn ? '<span data-gift-text="' . $gifted . '">' . $plain . '</span>' : $plain;
+    $out .= '<fieldset><legend>' . $swap($t('Teilnehmer*in', 'Participant'), $t('Beschenkte Person', 'Gift recipient')) . '</legend>';
+    if ($giftOn) {
+        $out .= '<label class="swpa-check swpa-gift-toggle"><input type="checkbox" name="gift" value="1"> <span>' . $t('Das ist ein Geschenk', 'This is a gift') . '</span></label>'
+            . '<p class="swpa-hint swpa-gift-only" hidden>' . $t('Die Angaben hier sind die der beschenkten Person – nur die E-Mail-Adresse ist deine. Alle E-Mails gehen an dich.',
+                                                            'Enter the details of the person you are giving the ticket to – only the e-mail address is yours. All e-mails go to you.') . '</p>';
+    }
+    $out .= '<div class="swpa-grid">'
         . $f('first', $t('Vorname', 'First name'), 'text', true, 'autocomplete="given-name"')
         . $f('last', $t('Nachname', 'Last name'), 'text', true, 'autocomplete="family-name"')
-        . $f('email', $t('E-Mail', 'E-mail'), 'email', true, 'autocomplete="email"')
+        . $f('email', $swap($t('E-Mail', 'E-mail'), swpa_event_free($cfg) ? $t('Deine E-Mail (für das Ticket)', 'Your e-mail (for the ticket)')
+            : $t('Deine E-Mail (für Rechnung und Ticket)', 'Your e-mail (for invoice and ticket)')), 'email', true, 'autocomplete="email"')
         . (swpa_event_free($cfg) ? '' : $f('nationality', $t('Nationalität', 'Nationality'), 'text', true, '', $t('Nur für organisatorische Zwecke.', 'Only used for organisational purposes.')))
         . $f('club', $t('Verein', 'Club'), 'text', true, 'autocomplete="organization"');
     if (swpa_event_hr_ask($cfg)) {
-        $out .= $f('hr_id', $t('HEMA-Ratings-ID', 'HEMA Ratings ID'), 'text', true, 'inputmode="numeric" pattern="\\d*" maxlength="8"',
+        $out .= '<div class="swpa-hr">' . $f('hr_id', $t('HEMA-Ratings-ID', 'HEMA Ratings ID'), 'text', true, 'inputmode="numeric" pattern="\\d*" maxlength="8"',
             $t('Die Zahl aus deinem Profil-Link, z.B. hemaratings.com/fighters/details/123456/. Wenn du noch keine ID hast: 000.',
-               'The number from your profile link, e.g. hemaratings.com/fighters/details/123456/. If you have no ID yet: 000.'));
+               'The number from your profile link, e.g. hemaratings.com/fighters/details/123456/. If you have no ID yet: 000.'))
+            . '<details class="swpa-hrhelp"><summary>' . $t('So findest du die ID', 'How to find the ID') . '</summary><ol>'
+            . '<li>' . $t('Auf hemaratings.com nach dem Namen suchen.', 'Search for the name on hemaratings.com.') . '</li>'
+            . '<li>' . $t('Profil öffnen.', 'Open the profile.') . '</li>'
+            . '<li>' . $t('Die Zahl aus der Adresszeile übernehmen, z. B. ', 'Take the number from the address bar, e.g. ') . 'hemaratings.com/fighters/details/<strong>123456</strong>/.</li></ol>'
+            . '<p>' . $t('Nicht gefunden? Dann 000 eintragen.', 'Not found? Then enter 000.') . '</p></details></div>';
     }
     if ($cfg['ddhf'] && !swpa_event_free($cfg)) {
         $out .= '<label class="swpa-field swpa-wide"><span>' . esc_html(swpa_t($lang, $cfg['ddhf_label_de'] ?? 'DDHF', $cfg['ddhf_label_en'] ?? 'DDHF'))
@@ -96,7 +110,21 @@ function swpa_shortcode($atts): string {
         $help = swpa_t($lang, $cfg['ddhf_help_de'] ?? '', $cfg['ddhf_help_en'] ?? '');
         $out .= '</select>' . ($help !== '' ? '<small>' . esc_html($help) . '</small>' : '') . '</label>';
     }
-    $out .= '</div></fieldset>';
+    $out .= '</div>';
+    if ($giftOn) {
+        $out .= '<div class="swpa-gift-only swpa-gift-box" hidden>'
+            . $f('gift_from', $t('Geschenk von (freiwillig)', 'Gift from (optional)'), 'text', false, 'maxlength="' . SWPA_GIFT_FROM_MAX . '" autocomplete="off" disabled',
+                 $t('So steht es auf der Ticketbestätigung.', 'Shown on the ticket confirmation.'))
+            . '<label class="swpa-field"><span>' . $t('Gruß (freiwillig)', 'Message (optional)') . '</span><textarea name="gift_msg" rows="3" maxlength="' . SWPA_GIFT_MSG_MAX . '" disabled></textarea>'
+            . '<small>' . $t('Höchstens ' . SWPA_GIFT_MSG_MAX . ' Zeichen.', 'At most ' . SWPA_GIFT_MSG_MAX . ' characters.') . '</small></label>'
+            . '<div class="swpa-question"><span class="swpa-qlabel">' . $t('Aussehen der Ticketbestätigung', 'Design of the ticket confirmation') . '</span>';
+        foreach (SWPA_GIFT_DESIGNS as $k => $l) {
+            $out .= '<label class="swpa-radio"><input type="radio" name="gift_design" value="' . $k . '"' . ($k === array_key_first(SWPA_GIFT_DESIGNS) ? ' checked' : '') . ' disabled> ' . $t(...$l) . '</label>';
+        }
+        $out .= '</div><p class="swpa-hint">' . $t('Die Bestätigung enthält keinen Preis. Du bekommst sie per E-Mail und gibst sie selbst weiter.',
+                                                   'The confirmation shows no price. You receive it by e-mail and pass it on yourself.') . '</p></div>';
+    }
+    $out .= '</fieldset>';
 
     // items per day
     $out .= '<fieldset><legend>' . $t('Turniere, Workshops & Extras', 'Tournaments, workshops & extras') . '</legend>';
@@ -161,8 +189,10 @@ function swpa_shortcode($atts): string {
     // emergency contact (form.js shows it once a tournament or workshop is chosen)
     if (swpa_event_emergency($cfg)) {
         $out .= '<fieldset class="swpa-emergency"><legend>' . $t('Notfallkontakt', 'Emergency contact') . (swpa_emergency_optional($cfg) ? ' <small>(' . $t('optional', 'optional') . ')</small>' : '') . '</legend>'
-            . '<p class="swpa-hint">' . $t('Wen sollen wir anrufen, wenn dir etwas passiert? Wir nutzen die Angaben nur im Notfall. Bitte sag der Person Bescheid.',
-                                         'Whom should we call if something happens to you? We only use this in an emergency. Please let the person know.') . '</p><div class="swpa-grid">'
+            . '<p class="swpa-hint">' . $swap($t('Wen sollen wir anrufen, wenn dir etwas passiert? Wir nutzen die Angaben nur im Notfall. Bitte sag der Person Bescheid.',
+                                         'Whom should we call if something happens to you? We only use this in an emergency. Please let the person know.'),
+                $t('Wen sollen wir anrufen, wenn der beschenkten Person etwas passiert? Wir nutzen die Angaben nur im Notfall. Kennst du niemanden, lass die Felder leer, wenn das erlaubt ist.',
+                   'Whom should we call if something happens to the gift recipient? We only use this in an emergency. If you do not know anyone, leave the fields empty where allowed.')) . '</p><div class="swpa-grid">'
             . $f('ec_name', $t('Name des Notfallkontakts', 'Name of emergency contact'), 'text', !swpa_emergency_optional($cfg), 'maxlength="120" autocomplete="off"')
             . $f('ec_phone', $t('Telefon des Notfallkontakts', 'Phone of emergency contact'), 'tel', !swpa_emergency_optional($cfg), 'maxlength="40" autocomplete="off"', $t('Am besten mit Ländervorwahl, z.B. +49 …', 'Preferably with country code, e.g. +49 …'))
             . '</div></fieldset>';
@@ -226,8 +256,13 @@ function swpa_shortcode($atts): string {
 
     // consents
     $out .= '<fieldset><legend>' . $t('Zustimmungen', 'Consents') . '</legend>';
+    if ($giftOn) {
+        $out .= '<p class="swpa-gift-only swpa-gift-note" hidden><strong>' . $t('Du bestätigst die folgenden Punkte im Auftrag der beschenkten Person. Bitte sprich sie mit ihr ab und gib ihr die Ticketbestätigung weiter.',
+            'You confirm the following points on behalf of the gift recipient. Please agree them with that person and pass on the ticket confirmation.') . '</strong></p>';
+    }
     foreach ($cfg['consents'] as $c) {
         $txt = $L($c);
+        $nogift = $giftOn && swpa_consent_is_photo($c) ? ' data-nogift' : '';   // photos: the gifted person decides at check-in
         if ($c['key'] === 'privacy' && $cfg['privacy_url']) {
             $txt .= ' <a href="' . esc_url($cfg['privacy_url']) . '" target="_blank" rel="noopener">' . $t('Datenschutzhinweise', 'Privacy notice') . '</a>';
         }
@@ -238,11 +273,11 @@ function swpa_shortcode($atts): string {
         $when = ($c['when'] ?? '') !== '' ? ' data-when="' . esc_attr($c['when']) . '"' : '';   // form.js shows it only with a matching tournament
         if (($c['type'] ?? 'check') === 'yesno') {
             $n = 'consents[' . esc_attr($c['key']) . ']';
-            $out .= '<div class="swpa-question"' . $when . '><span>' . $txt . ($c['required'] ? ' *' : '') . '</span>'
+            $out .= '<div class="swpa-question"' . $when . $nogift . '><span>' . $txt . ($c['required'] ? ' *' : '') . '</span>'
                 . '<label class="swpa-radio"><input type="radio" name="' . $n . '" value="yes"' . ($c['required'] ? ' required' : '') . '> ' . $t('Ja, ich willige ein.', 'Yes, I consent.') . '</label>'
                 . '<label class="swpa-radio"><input type="radio" name="' . $n . '" value="no"> ' . $t('Nein, ich willige nicht ein.', 'No, I do not consent.') . '</label></div>';
         } else {
-            $out .= '<label class="swpa-check"' . $when . '><input type="checkbox" name="consents[' . esc_attr($c['key']) . ']" value="1"'
+            $out .= '<label class="swpa-check"' . $when . $nogift . '><input type="checkbox" name="consents[' . esc_attr($c['key']) . ']" value="1"'
                 . ($c['required'] ? ' required' : '') . '> <span>' . $txt . ($c['required'] ? ' *' : '') . '</span></label>';
         }
     }
@@ -411,6 +446,9 @@ function swpa_rest_register(WP_REST_Request $req) {
             return new WP_REST_Response(['ok' => false, 'errors' => $e], 422);
         }
         $total = swpa_reg_total($cfg, $d['items'], $d['discount'], $d['shirts']);
+        if (isset($d['gift'])) {
+            $d['gift']['consent_by'] = $d['bill_name'] ?: $d['gift']['from'];
+        }
         $reg = ['id' => 0, 'event' => $cfg['id'], 'data' => $d, 'lang' => $lang, 'total' => $total, 'type' => 'participant', 'override' => '',
                 'invoice' => $d['payment'] === 'transfer' && $total > 0 ? ['number' => swpa_invoice_number_example($cfg)] : null];
         [$subject, $body] = swpa_confirmation_content($cfg, $reg);
@@ -425,7 +463,13 @@ function swpa_rest_register(WP_REST_Request $req) {
     set_transient($key, $n + 1, HOUR_IN_SECONDS);
     $reg = swpa_reg_get($res['id']);
     $due = (float) $res['total'] > 0;   // no invoice when there is nothing to pay
-    $msg = swpa_t($lang,
+    $gift = swpa_gift($reg);
+    $msg = $gift ? swpa_t($lang,
+        "Danke! Das Geschenkticket für {$reg['data']['first']} {$reg['data']['last']} ist eingegangen. Du bekommst gleich eine E-Mail an {$reg['data']['email']}"
+            . ($reg['invoice'] ? ' mit der Rechnung und der Ticketbestätigung zum Weitergeben.' : ' mit der Ticketbestätigung zum Weitergeben.'),
+        "Thank you! The gift ticket for {$reg['data']['first']} {$reg['data']['last']} has been received. You will get an e-mail at {$reg['data']['email']}"
+            . ($reg['invoice'] ? ' with the invoice and the ticket confirmation to pass on.' : ' with the ticket confirmation to pass on.'))
+    : swpa_t($lang,
         "Danke, {$reg['data']['first']}! Deine Anmeldung ist eingegangen. Du bekommst gleich eine Bestätigung per E-Mail an {$reg['data']['email']}"
             . ($reg['data']['payment'] === 'transfer' && $due ? ' mit der Rechnung und den Überweisungsdaten.' : '.'),
         "Thank you, {$reg['data']['first']}! Your registration has been received. You will get a confirmation e-mail at {$reg['data']['email']}"
@@ -436,14 +480,23 @@ function swpa_rest_register(WP_REST_Request $req) {
                                     'Please also check your spam folder – our e-mail sometimes ends up there.');
     } else {
         $msg .= ' ' . swpa_t($lang, 'Betrag: ', 'Amount: ') . swpa_money((float) $res['total'], $lang);
-        $msg .= ' ' . swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort. Dort findest du die Rechnung als PDF.',
-                                    'Please also check your spam folder – our e-mail sometimes ends up there. It contains the invoice as a PDF.');
+        $msg .= ' ' . ($gift ? swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort.',
+                                             'Please also check your spam folder – our e-mail sometimes ends up there.')
+            : swpa_t($lang, 'Bitte schau auch in deinem Spam-Ordner nach – manchmal landet unsere Mail dort. Dort findest du die Rechnung als PDF.',
+                            'Please also check your spam folder – our e-mail sometimes ends up there. It contains the invoice as a PDF.'));
     }
-    $dl = $reg['invoice'] ? swpa_download_url((int) $res['id']) : '';
     $gc = swpa_girocode_for_reg($reg);
-    return new WP_REST_Response(['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total'], 'download' => $dl,
-        'download_label' => swpa_t($lang, 'Anmeldebestätigung und Rechnung als PDF herunterladen', 'Download registration confirmation and invoice as PDF'),
-        'girocode' => $gc ? swpa_girocode_response($gc, $lang) : null], 200);
+    $out = ['ok' => true, 'message' => $msg, 'invoice' => $res['invoice'], 'total' => $res['total'], 'girocode' => $gc ? swpa_girocode_response($gc, $lang) : null];
+    if ($gift) {   // two separate documents, each with its own link
+        $out['downloads'] = [['url' => swpa_doc_url('gift', (int) $res['id']), 'label' => swpa_t($lang, 'Ticketbestätigung ohne Preis (PDF) herunterladen', 'Download ticket confirmation without price (PDF)')]];
+        if ($reg['invoice']) {
+            array_unshift($out['downloads'], ['url' => swpa_doc_url('invoice', (int) $res['id']), 'label' => swpa_t($lang, 'Rechnung (PDF) herunterladen', 'Download invoice (PDF)')]);
+        }
+    } else {
+        $out['download'] = $reg['invoice'] ? swpa_download_url((int) $res['id']) : '';
+        $out['download_label'] = swpa_t($lang, 'Anmeldebestätigung und Rechnung als PDF herunterladen', 'Download registration confirmation and invoice as PDF');
+    }
+    return new WP_REST_Response($out, 200);
 }
 
 /** Signed link to the confirmation + invoice PDF of a registration (shown after submitting; the token cannot be guessed). */
@@ -453,15 +506,25 @@ function swpa_download_url(int $id): string {
 
 function swpa_download_pdf(): void {
     $id = (int) ($_GET['id'] ?? 0);
-    $t = (string) ($_GET['t'] ?? '');
-    if (!$id || !hash_equals(hash_hmac('sha256', "swpa-dl|$id", wp_salt('auth')), $t) || !($pdf = swpa_invoice_pdf($id, true))) {
+    $t = is_string($_GET['t'] ?? null) ? $_GET['t'] : '';
+    $doc = is_string($_GET['doc'] ?? null) ? $_GET['doc'] : '';   // '' = confirmation + invoice, gifts: 'invoice' or 'gift'
+    $pdf = null;
+    if ($id && in_array($doc, ['', 'invoice', 'gift'], true)
+        && hash_equals($doc === '' ? hash_hmac('sha256', "swpa-dl|$id", wp_salt('auth')) : swpa_doc_token($doc, $id), $t)) {
+        $reg = swpa_reg_get($id);
+        // a gift has no combined document: its two parts are only available separately
+        $pdf = $doc === 'gift' ? swpa_gift_pdf($id) : ($reg && $doc === '' && swpa_gift($reg) ? null : swpa_invoice_pdf($id, $doc === ''));
+    }
+    if ($pdf === null) {
         wp_die('Link ungültig / invalid link.', '', ['response' => 404]);
     }
-    $reg = swpa_reg_get($id);
+    $name = $doc === 'gift' ? swpa_gift_filename($reg)
+        : ($doc === 'invoice' ? swpa_t($reg['lang'], 'Rechnung-', 'Invoice-') : swpa_t($reg['lang'], 'Anmeldebestaetigung-und-Rechnung-', 'Registration-confirmation-and-invoice-'))
+            . sanitize_file_name($reg['invoice']['number']) . '.pdf';
     nocache_headers();
     header('X-Robots-Tag: noindex');
     header('Content-Type: application/pdf');
-    header('Content-Disposition: attachment; filename="' . swpa_t($reg['lang'], 'Anmeldebestaetigung-und-Rechnung-', 'Registration-confirmation-and-invoice-') . sanitize_file_name($reg['invoice']['number']) . '.pdf"');
+    header('Content-Disposition: attachment; filename="' . $name . '"');
     header('Content-Length: ' . strlen($pdf));
     echo $pdf;
     exit;

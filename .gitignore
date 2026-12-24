@@ -15,3 +15,7 @@ assets/
 /shots/
 tests/tests/
 .phpunit.result.cache
+
+# internal task note (gift tickets), kept local only
+GESCHENKTICKET.md
+GESCHENKTICKET.md.*

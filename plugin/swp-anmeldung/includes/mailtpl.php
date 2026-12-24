@@ -12,8 +12,8 @@ const SWPA_MAIL_TRIGGERS = [
 
 /** Placeholders with explanation (legend in the template editor). */
 const SWPA_MAIL_PLACEHOLDER_LEGEND = [
-    '{vorname}' => 'Vorname der Person',
-    '{nachname}' => 'Nachname',
+    '{vorname}' => 'Vorname der Person (bei Geschenktickets: Name der schenkenden Person)',
+    '{nachname}' => 'Nachname (bei Geschenktickets an die schenkende Person leer)',
     '{event}' => 'Titel des Events (in der Sprache der Person)',
     '{betrag}' => 'Gesamtbetrag des Tickets, z.B. 40,00 €',
     '{positionen}' => 'Liste aller gebuchten Positionen mit Preisen, inkl. Summe',
@@ -123,21 +123,32 @@ function swpa_mail_send_tpl(int $id, string $key, ?string $to = null): bool {
     $tpl = swpa_mail_templates()[$key] ?? null;
     $reg = swpa_reg_get($id);
     $cfg = $reg ? swpa_event_cfg($reg['event']) : null;
-    $to = $to ?? (string) ($reg['data']['email'] ?? '');
-    if (!$tpl || !$cfg || !is_email($to)) {
+    if (!$tpl || !$cfg) {
         return false;
     }
-    $subject = swpa_mail_placeholders($tpl['subject'], $cfg, $reg);
-    $file = $tpl['attach'] && $reg['invoice'] ? swpa_invoice_pdf_file($id) : null;
     if (!$reg['invoice']) {   // nothing to pay: no invoice, so the built-in text must not announce one
         $tpl['body'] = str_replace(['Die aktuelle Rechnung hängt an. ', 'The current invoice is attached. '], '', $tpl['body']);
     }
-    $ok = wp_mail($to, ($reg['test'] ? '[TEST] ' : '') . $subject, swpa_mail_placeholders($tpl['body'], $cfg, $reg), swpa_mail_headers(), array_filter([$file]));
-    if ($file) {
+    // gifts: automatic mails (payment, booking) always go to the giver, event information to the gifted person if known
+    [$rcpt, $subject, $body] = swpa_mail_render($tpl['subject'], $tpl['body'], $cfg, $reg, $tpl['trigger'] === '' && !$tpl['attach']);
+    $test = $to !== null;
+    $to = $to ?? $rcpt;
+    if (!is_email($to)) {
+        return false;
+    }
+    $files = [];
+    if ($tpl['attach'] && $reg['invoice']) {
+        $files[] = swpa_invoice_pdf_file($id);
+    }
+    if ($tpl['trigger'] === 'changed' && swpa_gift($reg)) {
+        $files[] = swpa_gift_pdf_file($id);   // the confirmation to pass on changed with the booking
+    }
+    $ok = wp_mail($to, ($reg['test'] ? '[TEST] ' : '') . $subject, $body, swpa_mail_headers(), array_filter($files));
+    foreach (array_filter($files) as $file) {
         @unlink($file);
         @rmdir(dirname($file));
     }
-    if ($ok && $to === ($reg['data']['email'] ?? '')) {
+    if ($ok && (!$test || $to === $rcpt)) {
         swpa_reg_log_mail($id, $subject);
     }
     return $ok;

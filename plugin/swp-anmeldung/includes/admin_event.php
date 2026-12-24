@@ -500,6 +500,11 @@ function swpa_admin_event_form(array $cfg): void {
         . '<div class="swpa-two"><label>Hinweistext im Formular Deutsch<textarea name="cfg[rank_help_de]" rows="3">' . esc_textarea($cfg['rank_help_de'] ?? '') . '</textarea></label>'
         . '<label>Englisch<textarea name="cfg[rank_help_en]" rows="3">' . esc_textarea($cfg['rank_help_en'] ?? '') . '</textarea></label></div></td></tr>'
         . '<tr><th>HEMA-Ratings-ID</th><td><label>' . $chk('cfg[hr_ask]', (bool) ($cfg['hr_ask'] ?? true)) . ' im Formular abfragen (Pflichtfeld)</label><p class="description">Wird nur gefragt, wenn mindestens ein Turnier „DDHF/HR“ angehakt hat – unabhängig davon, ob das Event etwas kostet.</p></td></tr>'
+        . '<tr><th>Geschenktickets</th><td><label>' . $chk('cfg[gift]', !empty($cfg['gift'])) . ' Geschenktickets anbieten</label>'
+        . '<p class="description">Im Formular erscheint das Häkchen „Das ist ein Geschenk“. Die schenkende Person bekommt Rechnung und eine Ticketbestätigung ohne Preis (zwei PDFs) und gibt diese selbst weiter.</p>'
+        . '<div class="swpa-two"><label>Hinweistext auf der Bestätigung (Deutsch)<textarea name="cfg[gift_hint_de]" rows="9">' . esc_textarea(swpa_gift_hint_template($cfg, 'de')) . '</textarea></label>'
+        . '<label>Englisch<textarea name="cfg[gift_hint_en]" rows="9">' . esc_textarea(swpa_gift_hint_template($cfg, 'en')) . '</textarea></label></div>'
+        . '<p class="description"><code>{name}</code> = Eintrag „Geschenk von“ (leer: „Die schenkende Person“), <code>{weitergaben}</code> = Satz zur Weitergabe der Ergebnisse, passend zu den gebuchten Turnieren (ohne solche Turniere leer). Feld leeren = Standardtext.</p></td></tr>'
         . '<tr><th>Notfallkontakt</th><td><label>' . $chk('cfg[emergency]', swpa_event_emergency($cfg)) . ' Name und Telefonnummer abfragen</label> &nbsp; <label>' . $chk('cfg[emergency_optional]', swpa_emergency_optional($cfg)) . ' freiwillig (darf leer bleiben)</label>'
         . '<p class="description">Wird abgefragt, sobald ein Turnier oder Workshop gewählt ist (Pflicht, wenn „freiwillig“ aus ist; sonst müssen bei einer Eingabe Name und Telefon beide stimmen); Besucher*innen werden nicht gefragt. Steht im Ticket und im CSV-Export, nicht in den E-Mails.</p></td></tr>'
         . '<tr><th>Zahlungsarten</th><td>';
